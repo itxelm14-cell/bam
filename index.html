@@ -223,7 +223,7 @@
       <div class="scroll" id="prepScroll">
         <div class="drop" id="drop">
           <div class="drop-t">Drop a song's files here</div>
-          <div class="drop-s">Stems (Demucs: vocals / drums / bass / guitar / piano / other), a MIDI file, a Rock Band or Clone Hero song folder (notes.mid or notes.chart + stems + song.ini), or sheet music as MusicXML. Drop them all together — Prep sorts out what's what.</div>
+          <div class="drop-s">Stems (Demucs: vocals / drums / bass / guitar / piano / other), a MIDI file, a Rock Band or Clone Hero song folder (notes.mid or notes.chart + stems + song.ini), or sheet music as MusicXML. Drop them all together — or drop song .zip files, even several at once — and Prep sorts out what's what.</div>
           <div class="drop-b">
             <button class="btn pri" id="bFiles">Choose files</button>
             <button class="btn" id="bFolder">Choose folder</button>
@@ -1382,7 +1382,28 @@ function setTarget(id){Prep.target=id;const m=id&&Store.song(id);const el=$('dro
   if(m){el.hidden=false;el.innerHTML=`Adding files to “${esc(m.title)}” — <a href="#" id="tgtX" style="color:var(--dim)">cancel</a>`;$('tgtX').onclick=e=>{e.preventDefault();setTarget(null);};}
   else el.hidden=true;}
 function draftStatus(msg,prog){const s=$('dStatus');if(s)s.textContent=msg||'';const p=$('dProg');if(p&&prog!=null)p.style.width=Math.round(prog*100)+'%';}
-async function handleFiles(files){files=[...files].filter(f=>f&&f.name&&!f.name.startsWith('.'));if(!files.length)return;
+async function expandZip(z){const files=unzip(await z.arrayBuffer());const out=[];
+  for(const [name,e] of Object.entries(files)){if(name.endsWith('/')||/(^|\/)(__MACOSX|\.)/.test(name))continue;const base=name.split('/').pop();if(!base)continue;
+    const ext=(base.split('.').pop()||'').toLowerCase();const data=e.method?await inflateRaw(e.data):e.data;
+    const f=new File([data],base,{type:EXT_MIME[ext]||''});try{Object.defineProperty(f,'relPath',{value:name});}catch(_){}out.push(f);}
+  return out;}
+/* split a pile of files into songs: one per folder that has a note file or song.ini (loose files stay together) */
+function groupSongs(files){const dir=f=>{const r=f.webkitRelativePath||f.relPath||'';const i=r.lastIndexOf('/');return i>0?r.slice(0,i):'';};
+  const by=new Map();for(const f of files){const k=dir(f);if(!by.has(k))by.set(k,[]);by.get(k).push(f);}
+  const isSong=fs=>fs.some(f=>/\.(mid|midi|kar|chart|musicxml|mxl|ini)$/i.test(f.name));
+  const songs=[...by.entries()].filter(([k,fs])=>isSong(fs));if(songs.length<=1)return [files];
+  const loose=[...by.entries()].filter(([k,fs])=>!isSong(fs)).flatMap(([k,fs])=>fs);
+  return songs.map(([k,fs],i)=>i===0?fs.concat(loose):fs);}
+async function handleFiles(files,opts){opts=(opts&&!opts.type)?opts:{};files=[...files].filter(f=>f&&f.name&&!f.name.startsWith('.'));if(!files.length)return;
+  if(!opts.inner){const zips=files.filter(f=>/\.zip$/i.test(f.name));
+    if(zips.length){const card=$('draft');card.hidden=false;card.innerHTML='<div class="note">Opening zip files…</div>';let rest=files.filter(f=>!/\.zip$/i.test(f.name));
+      for(const z of zips){try{const inner=await expandZip(z);
+          const hasDir=inner.some(f=>(f.relPath||'').includes('/'));
+          if(!hasDir){const nm=z.name.replace(/\.zip$/i,'');inner.forEach(f=>{try{Object.defineProperty(f,'relPath',{value:nm+'/'+f.name});}catch(_){}});}
+          rest=rest.concat(inner);}catch(e){console.error(e);toast('Couldn’t open '+z.name+' ('+e.message+')',5000);}}
+      files=rest;}
+    const groups=groupSongs(files);
+    if(groups.length>1&&!Prep.target){await batchImport(groups);return;}}
   const card=$('draft');card.hidden=false;card.innerHTML='<div class="note">Reading files…</div>';card.scrollIntoView({behavior:'smooth',block:'start'});
   const d={stems:[],notes:null,cands:[],ini:null,warn:[],ignored:[],title:'',artist:'',offset:0,tx:{}};
   const rel=f=>f.webkitRelativePath||f.relPath||'';const withDir=files.find(f=>rel(f).includes('/'));d.folder=withDir?rel(withDir).split('/').slice(-2,-1)[0]:'';
@@ -1416,7 +1437,7 @@ async function handleFiles(files){files=[...files].filter(f=>f&&f.name&&!f.name.
   d.offset=(+ini.delay||0)/1000+((r&&r.offset)||0);
   const tgt=Prep.target&&Store.song(Prep.target);
   if(tgt){d.title=tgt.title;d.artist=tgt.artist||'';}
-  Prep.draft=d;refreshTx();renderDraft();}
+  Prep.draft=d;refreshTx();if(opts.auto){d.tx={};return buildSong({auto:true});}renderDraft();}
 function refreshTx(){const d=Prep.draft;if(!d)return;const r=d.notes&&d.notes.res;const inc=r?r.parts.filter(p=>p.include):[];
   const has=role=>inc.some(p=>p.newRole===role);const stem=role=>d.stems.some(s=>s.include&&s.role===role);
   const prev=d.tx||{};d.tx={};
@@ -1459,7 +1480,15 @@ function renderDraft(){const card=$('draft');const d=Prep.draft;if(!d){card.hidd
   $('dBuild').onclick=buildSong;}
 async function mediaDuration(blob){return new Promise(res=>{const a=new Audio();const u=URL.createObjectURL(blob);let done=false;const fin=v=>{if(done)return;done=true;URL.revokeObjectURL(u);res(v);};
   a.preload='metadata';a.onloadedmetadata=()=>fin(isFinite(a.duration)?a.duration:0);a.onerror=()=>fin(0);setTimeout(()=>fin(0),8000);a.src=u;});}
-async function buildSong(){const d=Prep.draft;if(!d)return;const btn=$('dBuild');btn.disabled=true;$('dCancel').disabled=true;
+async function batchImport(groups){const card=$('draft');card.hidden=false;const done=[],failed=[];let last=null;
+  for(let i=0;i<groups.length;i++){card.innerHTML=`<h3>Importing ${groups.length} songs</h3><div class="note">Song ${i+1} of ${groups.length}…</div><div class="prog"><i style="width:${Math.round(i/groups.length*100)}%"></i></div>
+      ${done.map(t=>`<div class="note">✓ ${esc(t)}</div>`).join('')}`;
+    try{const id=await handleFiles(groups[i],{inner:true,auto:true});if(id){last=id;done.push(Store.song(id).title);}else failed.push('song '+(i+1));}
+    catch(e){console.error(e);failed.push('song '+(i+1)+': '+e.message);}}
+  Prep.draft=null;card.innerHTML=`<h3>Imported ${done.length} song${done.length===1?'':'s'}</h3>${done.map(t=>`<div class="note">✓ ${esc(t)}</div>`).join('')}${failed.map(t=>`<div class="warnl">⚠ ${esc(t)}</div>`).join('')}
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="bOpenLast">Practice now →</button><button class="btn" id="bHideImp">Done</button></div>`;
+  renderLib();refreshSongSel();const ol=$('bOpenLast');if(ol)ol.onclick=()=>{card.hidden=true;showTab('play');if(last)loadSong(last);};const hd=$('bHideImp');if(hd)hd.onclick=()=>{card.hidden=true;};}
+async function buildSong(opts){opts=(opts&&!opts.type)?opts:{};const d=Prep.draft;if(!d)return;const btn=$('dBuild')||{};const cb=$('dCancel')||{};btn.disabled=true;cb.disabled=true;
   try{
     const tgt=Prep.target?Store.song(Prep.target):null;const id=tgt?tgt.id:newId('s');
     const meta=tgt?tgt:{id,createdAt:Date.now(),offset:0,stretch:1,sections:[],stems:[],bpm:0,key:''};
@@ -1486,7 +1515,7 @@ async function buildSong(){const d=Prep.draft;if(!d)return;const btn=$('dBuild')
     parts=finalizeParts(parts);
     if(!meta.key)meta.key=keyFromParts(parts)||'';
     let dur=0;for(const s of inc)dur=Math.max(dur,await mediaDuration(s.file));
-    for(const p of parts){const ln=p.notes[p.notes.length-1];if(ln)dur=Math.max(dur,ln[0]+(ln[1]||0.5));}
+    for(const p of parts){const ln=p.notes[p.notes.length-1];if(ln)dur=Math.max(dur,ln[0]+(p.type==='drums'?0.5:(+ln[1]||0.5)));}
     meta.duration=Math.round(dur*10)/10;
     if(!beats.length&&meta.bpm)beats=genBeats(meta.bpm,0,dur);
     if(!r&&!tgt)meta.beatsFromFile=false;
@@ -1495,9 +1524,10 @@ async function buildSong(){const d=Prep.draft;if(!d)return;const btn=$('dBuild')
     if(!meta.stems.length&&total<=1500){meta.inline=JSON.stringify(payload);await DB.del('songs',id).catch(()=>{});}
     else{delete meta.inline;await DB.put('songs',id,payload);}
     meta.updatedAt=Date.now();draftStatus('Done',1);
-    Store.saveSong(meta);Prep.draft=null;setTarget(null);renderDraft();renderLib();refreshSongSel();
-    showTab('play');await loadSong(id);toast(`Built “${meta.title}” — ${parts.length} part${parts.length===1?'':'s'}, ${meta.stems.length} stem${meta.stems.length===1?'':'s'}`,4000);}
-  catch(e){console.error(e);draftStatus('Something went wrong: '+e.message);btn.disabled=false;$('dCancel').disabled=false;}}
+    Store.saveSong(meta);Prep.draft=null;if(!opts.auto){setTarget(null);renderDraft();renderLib();refreshSongSel();}
+    if(opts.auto)return id;
+    showTab('play');await loadSong(id);toast(`Built “${meta.title}” — ${parts.length} part${parts.length===1?'':'s'}, ${meta.stems.length} stem${meta.stems.length===1?'':'s'}`,4000);return id;}
+  catch(e){console.error(e);if(opts.auto)throw e;draftStatus('Something went wrong: '+e.message);btn.disabled=false;cb.disabled=false;}}
 async function renderLib(){const el=$('lib');const songs=Object.values(Store.songs()).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   if(!songs.length){el.innerHTML='<div class="note">No songs yet — drop files above, or try the demos in Play.</div>';return;}
   el.innerHTML=songs.map(s=>{const roles=[...new Set((s.parts||[]).map(p=>p.role))].map(r=>ROLE_LABEL[r]).join(' · ')||'no notes';
