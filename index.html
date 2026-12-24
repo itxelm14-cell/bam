@@ -301,6 +301,18 @@ const ROLE_ICON={piano:'🎹',guitar:'🎸',bass:'🎸',drums:'🥁',vocals:'�
 const STEM_ROLES=['vocals','drums','bass','guitar','piano','other','full','crowd'];
 const STEM_LABEL={vocals:'Vocals',drums:'Drums',bass:'Bass',guitar:'Guitar',piano:'Piano/keys',other:'Backing / other',full:'Full mix',crowd:'Crowd'};
 
+/* --------------------- same song on several devices --------------------- */
+const songKey=(t,a)=>[t,a].map(x=>String(x||'').toLowerCase().replace(/[’‘`]/g,"'").replace(/\s+/g,' ').trim()).join('|');
+const metaKey=m=>m.srcKey||songKey(m.title,m.artist);
+const genericTitle=t=>/^(untitled|new song|hum \d.*|recording.*)$/i.test(String(t||'').trim());
+const partSig=ps=>(ps||[]).map(p=>p.type+':'+(p.count!=null?p.count:p.notes.length)).sort();
+/* is every item of a (repeats counted) also in b? */
+function within(a,b){const left=[...b];return a.every(x=>{const i=left.indexOf(x);if(i<0)return false;left.splice(i,1);return true;});}
+/* the song these files were imported as before: same title + artist, same note parts, same audio file names */
+function findSameSong(key,title,parts,stemNames){if(genericTitle(title)||(!parts.length&&!stemNames.length))return null;
+  const sig=partSig(parts);return Object.values(Store.songs()).filter(m=>metaKey(m)===key&&within(sig,partSig(m.parts))&&within(stemNames,(m.stems||[]).map(x=>x.name)))
+    .sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)||(a.id<b.id?-1:1))[0]||null;}
+
 /* ------------------------- storage / sync ------------------------ */
 const FIREBASE_CONFIG={
   apiKey:"AIzaSyD6D02pv4RPD4o4FRZoEmURwg4I0qWfYYY",
@@ -327,8 +339,25 @@ const Store=(()=>{
     out.progress={...data.progress};for(const k in cloud.progress)out.progress[k]={...(out.progress[k]||{}),...cloud.progress[k]};
     if(cloud.prep||data.prep)out.prep={...(data.prep||{}),...(cloud.prep||{})};
     if(cloud.tunes||data.tunes)out.tunes={...(data.tunes||{}),...(cloud.tunes||{})};return out;}
+  /* the same files imported on two devices before signing in: fold the copies into the oldest one */
+  async function foldCopies(){const groups={},moved={};
+    for(const m of Object.values(data.songs)){if(genericTitle(m.title)||!m.artist||!((m.parts||[]).length+(m.stems||[]).length))continue;
+      const k=JSON.stringify([metaKey(m),partSig(m.parts),(m.stems||[]).map(x=>x.name).sort()]);(groups[k]=groups[k]||[]).push(m);}
+    for(const g of Object.values(groups)){if(g.length<2)continue;g.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)||(a.id<b.id?-1:1));const keep=g[0];
+      for(const dup of g.slice(1)){try{
+          for(const st of dup.stems||[]){const to=keep.stems.find(x=>x.name===st.name);if(!to||to.key===st.key)continue;
+            if(!(await DB.get('blobs',to.key))){const b=await DB.get('blobs',st.key);if(b)await DB.put('blobs',to.key,b);}}
+          if(!keep.inline&&!(await DB.get('songs',keep.id))){const pl=await DB.get('songs',dup.id);if(pl)await DB.put('songs',keep.id,pl);else if(dup.inline)keep.inline=dup.inline;}
+          const ks=keep.sections||[];keep.sections=ks.concat((dup.sections||[]).filter(x=>!ks.some(y=>y.name===x.name||(Math.abs(y.start-x.start)<0.05&&Math.abs(y.end-x.end)<0.05)))).sort((a,b)=>a.start-b.start);
+          if(!keep.offset&&dup.offset)keep.offset=dup.offset;if((keep.stretch||1)===1&&dup.stretch)keep.stretch=dup.stretch;
+          const pr={...(data.progress[dup.id]||{})};for(const n in data.progress[keep.id]||{})pr[n]=pr[n]||data.progress[keep.id][n];if(Object.keys(pr).length)data.progress[keep.id]=pr;
+          for(const st of dup.stems||[])if(!(keep.stems||[]).some(x=>x.key===st.key))await DB.del('blobs',st.key).catch(()=>{});
+          await DB.del('songs',dup.id).catch(()=>{});
+          delete data.songs[dup.id];delete data.progress[dup.id];delete data.prefs['part:'+dup.id];if(data.prefs.lastSong===dup.id)data.prefs.lastSong=keep.id;moved[dup.id]=keep.id;
+        }catch(e){console.warn('could not fold copy',e);}}}
+    return moved;}
   return {
-    onChange:f=>listeners.push(f),onStatus:f=>statusCbs.push(f),
+    foldCopies,onChange:f=>listeners.push(f),onStatus:f=>statusCbs.push(f),
     songs:()=>data.songs,song:id=>data.songs[id],
     saveSong(m){data.songs[m.id]=m;scheduleSave();notify();},
     delSong(id){delete data.songs[id];delete data.progress[id];scheduleSave();notify();},
@@ -351,10 +380,11 @@ const Store=(()=>{
         const db=fsMod.getFirestore(app);remote={db,doc:fsMod.doc,setDoc:fsMod.setDoc};
         try{await authMod.getRedirectResult(authObj);}catch(e){}
         authMod.onAuthStateChanged(authObj,async u=>{
-          if(u){uid=u.uid;
-            try{const snap=await fsMod.getDoc(fsMod.doc(db,'users',uid));if(snap.exists())data=merge(snap.data());saveLocal();
+          if(u){uid=u.uid;let moved={};
+            try{const snap=await fsMod.getDoc(fsMod.doc(db,'users',uid));if(snap.exists())data=merge(snap.data());moved=await foldCopies();saveLocal();
               await fsMod.setDoc(fsMod.doc(db,'users',uid),JSON.parse(JSON.stringify(data)));}catch(e){console.warn('cloud load failed',e);}
-            notify();emit('synced',u.displayName||u.email||'');}
+            notify();emit('synced',u.displayName||u.email||'');
+            if(P.meta&&moved[P.meta.id])loadSong(moved[P.meta.id]);}
           else{uid=null;emit('signedout');}
         });
       }catch(e){emit('local');}
@@ -1355,7 +1385,7 @@ function renderSheet(){const m=P.meta;if(!m)return;const b=$('sheetBody');const 
   const mc=$('markCancel');if(mc)mc.onclick=()=>{P.pend=null;renderSheet();renderSecRow();};
   b.querySelectorAll('[data-sdel]').forEach(x=>x.onclick=()=>{m.sections.splice(+x.dataset.sdel,1);saveMeta();renderSheet();renderSecRow();});
   b.querySelectorAll('[data-ren]').forEach(x=>x.onclick=()=>{const s=m.sections[+x.dataset.ren];const nn=window.prompt('Section name',s.name);if(nn&&nn.trim()){s.name=nn.trim();saveMeta();renderSheet();renderSecRow();}});
-  const ts=$('titleSave');if(ts)ts.onclick=()=>{const v=$('titleIn').value.trim();if(v){m.title=v;saveMeta();refreshSongSel();toast('Renamed');}};
+  const ts=$('titleSave');if(ts)ts.onclick=()=>{const v=$('titleIn').value.trim();if(v){m.srcKey=metaKey(m);m.title=v;saveMeta();refreshSongSel();toast('Renamed');}};
   const af=$('addFiles');if(af)af.onclick=()=>{$('sheet').hidden=true;setTarget(m.id);showTab('prep');};
   const ds=$('delSong');if(ds)ds.onclick=async()=>{if(delArm<Date.now()){delArm=Date.now()+4000;renderSheet();return;}delArm=0;
     for(const s of m.stems||[])await DB.del('blobs',s.key).catch(()=>{});await DB.del('songs',m.id).catch(()=>{});Store.delSong(m.id);$('sheet').hidden=true;refreshSongSel();loadSong('demo-band');toast('Song deleted');};}
@@ -1483,22 +1513,24 @@ async function mediaDuration(blob){return new Promise(res=>{const a=new Audio();
 async function batchImport(groups){const card=$('draft');card.hidden=false;const done=[],failed=[];let last=null;
   for(let i=0;i<groups.length;i++){card.innerHTML=`<h3>Importing ${groups.length} songs</h3><div class="note">Song ${i+1} of ${groups.length}…</div><div class="prog"><i style="width:${Math.round(i/groups.length*100)}%"></i></div>
       ${done.map(t=>`<div class="note">✓ ${esc(t)}</div>`).join('')}`;
-    try{const id=await handleFiles(groups[i],{inner:true,auto:true});if(id){last=id;done.push(Store.song(id).title);}else failed.push('song '+(i+1));}
+    try{const id=await handleFiles(groups[i],{inner:true,auto:true});if(id){last=id;done.push(Store.song(id).title+(buildSong.again?' — already in your songs, files attached':''));}else failed.push('song '+(i+1));}
     catch(e){console.error(e);failed.push('song '+(i+1)+': '+e.message);}}
   Prep.draft=null;card.innerHTML=`<h3>Imported ${done.length} song${done.length===1?'':'s'}</h3>${done.map(t=>`<div class="note">✓ ${esc(t)}</div>`).join('')}${failed.map(t=>`<div class="warnl">⚠ ${esc(t)}</div>`).join('')}
     <div class="row" style="margin-top:12px"><button class="btn pri" id="bOpenLast">Practice now →</button><button class="btn" id="bHideImp">Done</button></div>`;
   renderLib();refreshSongSel();const ol=$('bOpenLast');if(ol)ol.onclick=()=>{card.hidden=true;showTab('play');if(last)loadSong(last);};const hd=$('bHideImp');if(hd)hd.onclick=()=>{card.hidden=true;};}
 async function buildSong(opts){opts=(opts&&!opts.type)?opts:{};const d=Prep.draft;if(!d)return;const btn=$('dBuild')||{};const cb=$('dCancel')||{};btn.disabled=true;cb.disabled=true;
   try{
-    const tgt=Prep.target?Store.song(Prep.target):null;const id=tgt?tgt.id:newId('s');
+    const r=d.notes&&d.notes.res;const inc=d.stems.filter(s=>s.include);
+    const fresh=r?finalizeParts(r.parts.filter(p=>p.include).map(p=>{const q={...p,notes:p.notes.map(n=>n.slice())};delete q.include;const nr=q.newRole;delete q.newRole;return applyRole(q,nr);})):[];
+    const key0=songKey(d.title,d.artist);const same=Prep.target?null:findSameSong(key0,d.title,fresh,inc.map(s=>s.name));buildSong.again=!!same;
+    const tgt=same||(Prep.target?Store.song(Prep.target):null);const id=tgt?tgt.id:newId('s');
     const meta=tgt?tgt:{id,createdAt:Date.now(),offset:0,stretch:1,sections:[],stems:[],bpm:0,key:''};
-    if(!tgt){meta.title=(d.title||'Untitled').trim()||'Untitled';meta.artist=(d.artist||'').trim();}
+    if(!tgt){meta.title=(d.title||'Untitled').trim()||'Untitled';meta.artist=(d.artist||'').trim();meta.srcKey=key0;}
     let parts=[],beats=[];
     if(tgt){const old=await getSongData(tgt);parts=old.parts;beats=old.beats;}
-    const r=d.notes&&d.notes.res;
-    if(r&&r.parts.some(p=>p.include)){parts=r.parts.filter(p=>p.include).map(p=>{const q={...p,notes:p.notes.map(n=>n.slice())};delete q.include;const nr=q.newRole;delete q.newRole;return applyRole(q,nr);});
-      beats=r.beats;meta.bpm=r.bpm;meta.beatsFromFile=true;if(r.sections.length)meta.sections=r.sections;if(r.key)meta.key=r.key;meta.offset=d.offset||0;meta.stretch=1;meta.notesSource=d.notes.file;}
-    const inc=d.stems.filter(s=>s.include);
+    if(fresh.length){parts=fresh;beats=r.beats;meta.notesSource=d.notes.file;
+      if(same){for(const p of parts){const o=(same.parts||[]).find(x=>x.role===p.role&&x.type===p.type&&x.label===p.label);if(o)p.id=o.id;}}   // keep the saved sections, line-up, key and progress
+      else{meta.bpm=r.bpm;meta.beatsFromFile=true;if(r.sections.length)meta.sections=r.sections;if(r.key)meta.key=r.key;meta.offset=d.offset||0;meta.stretch=1;}}
     for(let i=0;i<inc.length;i++){const s=inc[i];draftStatus(`Saving ${s.name}…`,i/Math.max(1,inc.length)*0.3);
       const ex=(meta.stems||[]).find(x=>x.name===s.name);const key=ex?ex.key:('stem:'+id+':'+newId(''));
       await DB.put('blobs',key,s.file);if(ex)ex.role=s.role;else meta.stems.push({name:s.name,role:s.role,key});}
@@ -1512,6 +1544,7 @@ async function buildSong(opts){opts=(opts&&!opts.type)?opts:{};const d=Prep.draf
     if(tx.drums&&stemFor('drums')){draftStatus('Listening to the drums stem…',0.75);
       const ns=await transcribeDrums(stemFor('drums').file,p=>draftStatus('Listening to the drums stem… '+Math.round(p*100)+'%',0.75+p*0.15));
       if(ns.length)parts.push({role:'drums',type:'drums',label:'Drums (from stem)',notes:ns});}
+    if(same&&!fresh.length){const nl=new Set(parts.filter(p=>!p.id).map(p=>p.label));parts=parts.filter(p=>!p.id||!nl.has(p.label));}
     parts=finalizeParts(parts);
     if(!meta.key)meta.key=keyFromParts(parts)||'';
     let dur=0;for(const s of inc)dur=Math.max(dur,await mediaDuration(s.file));
@@ -1526,7 +1559,7 @@ async function buildSong(opts){opts=(opts&&!opts.type)?opts:{};const d=Prep.draf
     meta.updatedAt=Date.now();draftStatus('Done',1);
     Store.saveSong(meta);Prep.draft=null;if(!opts.auto){setTarget(null);renderDraft();renderLib();refreshSongSel();}
     if(opts.auto)return id;
-    showTab('play');await loadSong(id);toast(`Built “${meta.title}” — ${parts.length} part${parts.length===1?'':'s'}, ${meta.stems.length} stem${meta.stems.length===1?'':'s'}`,4000);return id;}
+    showTab('play');await loadSong(id);toast(`${same?'Files attached to':'Built'} “${meta.title}” — ${parts.length} part${parts.length===1?'':'s'}, ${meta.stems.length} stem${meta.stems.length===1?'':'s'}`,4000);return id;}
   catch(e){console.error(e);if(opts.auto)throw e;draftStatus('Something went wrong: '+e.message);btn.disabled=false;cb.disabled=false;}}
 async function renderLib(){const el=$('lib');const songs=Object.values(Store.songs()).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   if(!songs.length){el.innerHTML='<div class="note">No songs yet — drop files above, or try the demos in Play.</div>';return;}
