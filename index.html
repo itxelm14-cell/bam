@@ -238,7 +238,7 @@
         <details class="help">
           <summary>What files work, and where do I get them?</summary>
           <p><b>Stems</b> — any audio files (mp3, m4a, wav, flac, ogg in Chrome). Name them by instrument (vocals.wav, drums.wav, bass.wav, guitar.wav, piano.wav, other.wav — Demucs already does this) and Prep sorts them. These are what you mute to play a part yourself.</p>
-          <p><b>Notes</b> — what scrolls on screen. A <b>MIDI</b> file (.mid / .kar) usually has every instrument as its own track. A <b>Rock Band / Clone Hero</b> folder (notes.mid or notes.chart, plus stems and song.ini) is already lined up with its audio. <b>MusicXML</b> (.musicxml / .mxl) comes from MuseScore — it can also open PDFs (File → Import PDF) and Guitar Pro tabs, then export MusicXML.</p>
+          <p><b>Notes</b> — what scrolls on screen. A <b>MIDI</b> file (.mid / .kar) usually has every instrument as its own track. A <b>Rock Band / Clone Hero</b> folder (notes.mid or notes.chart, plus audio and song.ini) is already lined up with its audio. Its guitar, bass and keys are only colored buttons, so Prep listens to the recording at each button and writes the real chords, tab and notes. Separate tracks give the best result; a full mix is rougher. <b>MusicXML</b> (.musicxml / .mxl) comes from MuseScore — it can also open PDFs (File → Import PDF) and Guitar Pro tabs, then export MusicXML.</p>
           <p><b>No note file?</b> Prep can still pull a rough vocal melody, bass line and drum hits out of the vocals, bass and drums stems.</p>
           <p><b>Can't be read directly:</b> .mogg (locked Rock Band audio — export stems with a tool like Onyx), .gp/.gp5 (open in MuseScore or TuxGuitar, export MusicXML), PDF (import into MuseScore first).</p>
           <p><b>Every device:</b> sign in (top left) before you import. BAM then saves the notes and audio to your own private Firebase account, and your other signed-in devices download them the first time you open the song. Songs imported while signed out upload the next time you open BAM signed in on that device. Use files you have the rights to.</p>
@@ -306,11 +306,12 @@ const songKey=(t,a)=>[t,a].map(x=>String(x||'').toLowerCase().replace(/[’‘`]
 const metaKey=m=>m.srcKey||songKey(m.title,m.artist);
 const genericTitle=t=>/^(untitled|new song|hum \d.*|recording.*)$/i.test(String(t||'').trim());
 const partSig=ps=>(ps||[]).map(p=>p.type+':'+(p.count!=null?p.count:p.notes.length)).sort();
+const sigOf=m=>m.srcSig||partSig(m.parts);
 /* is every item of a (repeats counted) also in b? */
 function within(a,b){const left=[...b];return a.every(x=>{const i=left.indexOf(x);if(i<0)return false;left.splice(i,1);return true;});}
 /* the song these files were imported as before: same title + artist, same note parts, same audio file names */
 function findSameSong(key,title,parts,stemNames){if(genericTitle(title)||(!parts.length&&!stemNames.length))return null;
-  const sig=partSig(parts);return Object.values(Store.songs()).filter(m=>metaKey(m)===key&&within(sig,partSig(m.parts))&&within(stemNames,(m.stems||[]).map(x=>x.name)))
+  const sig=partSig(parts);return Object.values(Store.songs()).filter(m=>metaKey(m)===key&&within(sig,sigOf(m))&&within(stemNames,(m.stems||[]).map(x=>x.name)))
     .sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)||(a.id<b.id?-1:1))[0]||null;}
 
 /* ------------------------- storage / sync ------------------------ */
@@ -342,7 +343,7 @@ const Store=(()=>{
   /* the same files imported on two devices before signing in: fold the copies into the oldest one */
   async function foldCopies(){const groups={},moved={};
     for(const m of Object.values(data.songs)){if(genericTitle(m.title)||!m.artist||!((m.parts||[]).length+(m.stems||[]).length))continue;
-      const k=JSON.stringify([metaKey(m),partSig(m.parts),(m.stems||[]).map(x=>x.name).sort()]);(groups[k]=groups[k]||[]).push(m);}
+      const k=JSON.stringify([metaKey(m),sigOf(m),(m.stems||[]).map(x=>x.name).sort()]);(groups[k]=groups[k]||[]).push(m);}
     for(const g of Object.values(groups)){if(g.length<2)continue;g.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)||(a.id<b.id?-1:1));const keep=g[0];
       for(const dup of g.slice(1)){try{
           for(const st of dup.stems||[]){const to=keep.stems.find(x=>x.name===st.name);if(!to||to.key===st.key)continue;
@@ -840,6 +841,111 @@ async function transcribeDrums(blob,onProg,debug){
     if(kick)out.push([tt,'kick']);if(snare)out.push([tt,'snare']);if(hat)out.push([tt,'hihat']);}
   onProg&&onProg(1);return debug?{notes:out,dbg}:out;}
 
+/* ------------------- game chart -> real notes -------------------
+   A Rock Band / Clone Hero chart says WHEN each note is hit, how many strings, and whether the line goes up or down,
+   but not WHICH notes. Prep listens to the recording at each of those moments and writes real notes in BAM's own format. */
+const Conv=(()=>{
+  const N=8192,COS=new Float32Array(N/2),SIN=new Float32Array(N/2);for(let i=0;i<N/2;i++){COS[i]=Math.cos(2*Math.PI*i/N);SIN[i]=Math.sin(2*Math.PI*i/N);}
+  const re=new Float32Array(N),im=new Float32Array(N),mag=new Float32Array(N/2);
+  function fft(){for(let i=1,j=0;i<N;i++){let b=N>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t;}}
+    for(let len=2;len<=N;len<<=1){const h=len>>1,st=N/len;for(let i=0;i<N;i+=len)for(let k=0;k<h;k++){const c=COS[k*st],s=-SIN[k*st],a=i+k,b=a+h;const xr=re[b]*c-im[b]*s,xi=re[b]*s+im[b]*c;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi;}}}
+  let A4=440;
+  /* how far the recording sits from standard pitch, in cents (-50..50) */
+  function tuning(x,sr){const len=N/sr,n=80,step=(x.length/sr-len)/(n+1);if(step<=0)return 0;let sx=0,sy=0;const hz=sr/N;
+    for(let k=1;k<=n;k++){const a=Math.floor(k*step*sr);re.fill(0);im.fill(0);for(let i=0;i<N;i++)re[i]=x[a+i]*(0.5-0.5*Math.cos(2*Math.PI*i/(N-1)));fft();let mx=0;const lo=Math.floor(150/hz),hi=Math.floor(1100/hz);
+      for(let i=0;i<N/2;i++)mag[i]=Math.hypot(re[i],im[i]);for(let i=lo;i<hi;i++)mx=Math.max(mx,mag[i]);if(mx/N<1e-4)continue;
+      for(let i=lo;i<hi;i++){const m=mag[i];if(m<0.15*mx||m<mag[i-1]||m<mag[i+1])continue;const d=0.5*(mag[i-1]-mag[i+1])/(mag[i-1]-2*m+mag[i+1]||1);const c=1200*Math.log2((i+d)*hz/440);const ph=2*Math.PI*c/100;const w=Math.sqrt(m/mx);sx+=w*Math.cos(ph);sy+=w*Math.sin(ph);}}
+    return Math.atan2(sy,sx)/(2*Math.PI)*100;}
+  /* loudness of every pitch between t0 and t1 (24..100), compressed so quiet strings still count */
+  function peaks(x,sr,t0,t1){const a=Math.max(0,Math.round(t0*sr)),n=Math.min(N,Math.round((t1-t0)*sr),x.length-a);if(n<600)return null;
+    re.fill(0);im.fill(0);for(let i=0;i<n;i++)re[i]=x[a+i]*(0.5-0.5*Math.cos(2*Math.PI*i/(n-1)));fft();let mx=0;for(let i=0;i<N/2;i++){mag[i]=Math.hypot(re[i],im[i]);if(mag[i]>mx)mx=mag[i];}
+    if(mx/n<2e-4)return null;const out=new Float32Array(128);const hz=sr/N;
+    for(let m=24;m<=100;m++){const f=A4*Math.pow(2,(m-69)/12);const lo=Math.max(1,Math.floor(f*0.977/hz)),hi=Math.min(N/2-1,Math.ceil(f*1.023/hz));let p=0;for(let i=lo;i<=hi;i++)if(mag[i]>p)p=mag[i];out[m]=Math.sqrt(p/mx);}
+    return out;}
+  const HM=[[0,1],[12,.75],[19,.55],[24,.4],[28,.3],[31,.22]];
+  function salience(pk,lo,hi){const s=new Float32Array(128);for(let m=lo;m<=hi;m++){let v=0,w=0;for(const [d,g] of HM){if(m+d>100)break;v+=g*pk[m+d];w+=g;}s[m]=v/w-(m>=36?0.35*Math.max(0,pk[m-12]-pk[m]*0.5):0);}return s;}
+  function chromaOf(pk,lo,hi){const c=new Float32Array(12);let mx=1e-6;for(let m=lo;m<=hi;m++)c[m%12]+=pk[m]*pk[m]*(m<64?1:0.6);for(const v of c)mx=Math.max(mx,v);for(let i=0;i<12;i++)c[i]/=mx;return c;}
+  /* one entry per hit: {t,dur,g:[lanes]} */
+  function hits(p){const out=[];const ns=p.notes;for(let i=0;i<ns.length;){let j=i;const g=[];let d=0;while(j<ns.length&&ns[j][0]-ns[i][0]<0.02){g.push(ns[j][2]);d=Math.max(d,ns[j][1]);j++;}out.push({t:ns[i][0],d,g:[...new Set(g)].sort((a,b)=>a-b)});i=j;}
+    out.forEach((h,i)=>{const gap=(i+1<out.length?out[i+1].t:h.t+1)-h.t;h.gap=gap;h.dur=+Math.max(0.08,Math.min(gap*0.95,h.d>0.12?h.d:Math.min(gap*0.95,0.45))).toFixed(3);});return out;}
+  /* best path: what is heard, plus what the chart's shape says (same lane = same note, higher lane = higher note) */
+  function viterbi(em,trans){const n=em.length;if(!n)return [];const K=em[0].length;let sc=Float64Array.from(em[0]);const back=[];
+    for(let i=1;i<n;i++){const ns=new Float64Array(K),bk=new Int16Array(K);for(let k=0;k<K;k++){let b=-1e18,bi=0;for(let q=0;q<K;q++){const v=sc[q]+trans(i,q,k);if(v>b){b=v;bi=q;}}ns[k]=b+em[i][k];bk[k]=bi;}back.push(bk);sc=ns;}
+    let k=0;for(let q=1;q<K;q++)if(sc[q]>sc[k])k=q;const path=[k];for(let i=n-2;i>=0;i--){k=back[i][k];path.push(k);}return path.reverse();}
+  function line(H,hear,lo,hi,keyPc,o){o=o||{};const K=hi-lo+1;
+    const em=H.map(h=>{const pk=hear(h);const e=new Float64Array(K);if(!pk)return e;const s=salience(pk,lo,hi);let mx=1e-6;for(let m=lo;m<=hi;m++)mx=Math.max(mx,s[m]);for(let k=0;k<K;k++)e[k]=6*Math.max(0,s[lo+k]/mx)+(keyPc&&keyPc.has((lo+k)%12)?(o.key||0.35):0);
+      const bn=o.bass?o.bass(h.t):null;if(bn!=null)for(let k=0;k<K;k++)if(lo+k===bn||lo+k===bn+12)e[k]-=1.6;return e;});
+    const path=viterbi(em,(i,q,k)=>{const a=H[i-1].g[0],b=H[i].g[0],d=k-q;const near=H[i-1].gap<1.2?1:0.3;let v=-0.03*Math.abs(d);if(Math.abs(d)>12)v-=0.8;
+      if(b===a)v+=d===0?0.9*near:-0.5*near;else if(d===0)v-=1.1*near;else v+=(Math.sign(b-a)===Math.sign(d)?0.45:-0.35)*near;return v;});
+    return path.map(k=>k+lo);}
+  /* chords: 24 major/minor + 12 power chords */
+  function chords(H,hearC,rootHint){const K=36;const T=[];for(let k=0;k<K;k++){const r=k%12,q=k<12?0:k<24?1:2;T.push(q===0?[r,(r+4)%12,(r+7)%12]:q===1?[r,(r+3)%12,(r+7)%12]:[r,(r+7)%12]);}
+    const em=H.map((h,i)=>{const c=hearC(h);const e=new Float64Array(K);const hint=rootHint?rootHint(h):null;
+      for(let k=0;k<K;k++){const q=k<12?0:k<24?1:2;if(c){let ins=0,all=0;for(let j=0;j<12;j++)all+=c[j];for(const j of T[k])ins+=c[j];const root=c[k%12];
+          e[k]=q===2?5*(0.55*root+0.45*c[(k+7)%12])-2.2*(all-ins)/9:5*(0.4*root+0.3*c[T[k][1]]+0.3*c[T[k][2]])-2.2*(all-ins)/9;}
+        if(q===2)e[k]+=h.g.length===2?0.9:-0.3;else e[k]+=h.g.length>=3?0.5:-0.2;
+        if(hint!=null&&hint===k%12)e[k]+=1.3;}return e;});
+    return viterbi(em,(i,q,k)=>{const same=H[i].g.join()===H[i-1].g.join(),near=H[i-1].gap<1.2?1:0.3;if(q===k)return (same?1.1:-0.15)*near;return (same?-0.7:0)*near-(q%12===k%12?0:0.1);}).map(k=>({r:k%12,q:k<12?'':k<24?'m':'5'}));}
+  const OPEN={'4':[0,2,2,1,0,0],'9':[null,0,2,2,2,0],'2':[null,null,0,2,3,2],'7':[3,2,0,0,0,3],'0':[null,3,2,0,1,0],'4m':[0,2,2,0,0,0],'9m':[null,0,2,2,1,0],'2m':[null,null,0,2,3,1]};
+  const GT=[40,45,50,55,59,64];
+  function shape(r,q){let f;if(q!=='5'&&OPEN[r+q])f=OPEN[r+q];else{const e=(r-4+12)%12,a=(r-9+12)%12;
+      if(q==='5')f=e<=a?[e,e+2,e+2,null,null,null]:[null,a,a+2,a+2,null,null];
+      else if(e&&(e<=a||!a))f=q==='m'?[e,e+2,e+2,e,e,e]:[e,e+2,e+2,e+1,e,e];else f=q==='m'?[null,a,a+2,a+2,a+1,a]:[null,a,a+2,a+2,a+2,a];}
+    return f.map((x,s)=>x==null?null:[s,x,GT[s]+x]).filter(Boolean);}
+  function keySet(name){const m=/^(\S+) (major|minor)/.exec(name||'');if(!m)return null;const i=NN.indexOf(m[1]);if(i<0)return null;return new Set((m[2]==='major'?[0,2,4,5,7,9,11]:[0,2,3,5,7,8,10]).map(d=>(i+d)%12));}
+  /* src: {bass,guitar,piano,full} mono Float32Arrays at sr. toA: chart time -> audio time */
+  function run(parts,src,sr,toA,key){const ref=src&&(src.guitar||src.piano||src.full||src.other||src.bass);const cents=ref?tuning(ref,sr):0;A4=440*Math.pow(2,cents/1200);run.cents=Math.round(cents);const real=parts.filter(p=>p.type==='pitch'&&p.notes.length);const gems=parts.filter(p=>p.type==='gems');if(!gems.length)return parts;
+    let kset=keySet(key);const reKey=ns=>{if(!key)kset=keySet(keyFromParts([...real,...parts.filter(p=>p.type==='vocal'),{type:'pitch',notes:ns}]))||kset;};
+    const fromAudio=(x,maxLen,pad)=>h=>{const a=toA(h.t)+0.02,L=Math.max(0.09,Math.min(maxLen,(h.gap||1)*0.95));return peaks(x,sr,a,a+L+(pad||0));};
+    /* no recording: use the notes another part is really playing at that moment */
+    const fromNotes=h=>{const pk=new Float32Array(128);let any=false;for(const p of real)for(let i=lb(p.notes,h.t-3);i<p.notes.length;i++){const n=p.notes[i];if(n[0]>h.t+Math.min(0.9,h.gap||0.5))break;if(n[0]+n[1]<h.t-0.02&&n[0]<h.t-1.2)continue;any=true;
+        const w=n[0]+n[1]>=h.t?1:0.5;for(let m=n[2]%12+24;m<=100;m+=12)pk[m]=Math.max(pk[m],w*(m===n[2]?1:0.6));}return any?pk:null;};
+    const out=new Map();let bassAt=null,bassNote=null;
+    const order=['bass','guitar','piano'];for(const p of [...gems].sort((a,b)=>order.indexOf(a.role)-order.indexOf(b.role))){
+      if(p.role==='piano'&&real.some(q=>q.role==='piano')){out.set(p,null);continue;}         // the file already has the real keys
+      if(real.some(q=>q.role===p.role)){out.set(p,null);continue;}
+      const own=src&&src[p.role],mix=src&&(src.full||src.other);const x=own||mix;if(!x&&!real.length){continue;}
+      const H=hits(p),notes=[];
+      if(p.role==='bass'){const hr=x?fromAudio(x,0.35):fromNotes;let m=line(H,hr,28,own?60:52,kset);if(!key){reKey(H.map((h,i)=>[h.t,h.dur,m[i]]));m=line(H,hr,28,own?60:52,kset);}H.forEach((h,i)=>notes.push([h.t,h.dur,m[i],null]));
+        const L=notes.slice();bassNote=t=>{const i=lb(L,t+0.03)-1;return i>=0&&t-L[i][0]<1.5?L[i][2]:null;};bassAt=t=>{const n=bassNote(t);return n==null?null:n%12;};}
+      else{const wide=!own&&src&&src.side;const hear=x?fromAudio(wide||x,0.37):fromNotes;const multi=H.filter(h=>h.g.length>1);const single=H.filter(h=>h.g.length===1);
+        const relink=A=>A.map((h,i)=>({...h,gap:(i+1<A.length?A[i+1].t:h.t+1)-h.t}));
+        const lo=p.role==='guitar'?40:48,hi=p.role==='guitar'?(own?84:79):84;
+        const ch=multi.length?chords(relink(multi),h=>{const o=hear({...h,gap:Math.min(h.gap,0.5)});return o?chromaOf(o,40,76):null;},bassAt?h=>bassAt(h.t):null):[];
+        const ln=single.length?line(relink(single),h=>hear({...h,gap:Math.min(h.gap,0.4)}),lo,hi,kset,own||!x?{}:{key:0.9,bass:wide?null:bassNote}):[];
+        multi.forEach((h,i)=>{const c=ch[i];if(p.role==='guitar')for(const [s,f,m] of shape(c.r,c.q))notes.push([h.t,h.dur,m,null,s,f]);
+          else{const b=48+c.r;notes.push([h.t,h.dur,b,'L']);for(const d of (c.q==='m'?[0,3,7]:c.q==='5'?[0,7,12]:[0,4,7]))notes.push([h.t,h.dur,60+(c.r+d)%12,'R']);}});
+        single.forEach((h,i)=>notes.push([h.t,h.dur,ln[i],p.role==='guitar'?null:(ln[i]<60?'L':'R')]));notes.sort((a,b)=>a[0]-b[0]);}
+      out.set(p,{role:p.role,type:'pitch',label:(p.label||'').replace(/ ?\(game chart\)/,'')||ROLE_LABEL[p.role],notes,byEar:x?(own?'stem':'mix'):'notes'});}
+    return parts.map(p=>p.type==='gems'?(out.has(p)?out.get(p):p):p).filter(Boolean);}
+  return {run,hits};
+})();
+
+/* decode for listening only: 22 kHz keeps the memory small on a phone */
+async function decodeSmall(blob){const buf=await blob.arrayBuffer();const oc=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,22050);
+  const ab=await new Promise((res,rej)=>{const q=oc.decodeAudioData(buf,res,rej);if(q&&q.then)q.then(res,rej);});
+  return ab;}
+/* parts straight from a file -> parts in BAM's own format. stems: [{role,blob}] */
+async function toRealNotes(parts,stems,meta,fileKey,onMsg){if(!parts.some(p=>p.type==='gems'))return parts;
+  const src={};let sr=22050;const need=new Set(parts.filter(p=>p.type==='gems').map(p=>p.role));const own=r=>stems.some(x=>x.role===r);
+  const use=stems.filter(x=>x.blob&&(need.has(x.role)||((x.role==='full'||x.role==='other')&&[...need].some(r=>!own(r)))));
+  for(const x of use){if(src[x.role])continue;onMsg&&onMsg('Listening to the recording to write real notes…');
+    try{const ab=await decodeSmall(x.blob);sr=ab.sampleRate;const L=ab.getChannelData(0);if(ab.numberOfChannels<2){src[x.role]=L;continue;}
+      const R=ab.getChannelData(1),m=new Float32Array(L.length);let em=0,es=0;for(let i=0;i<m.length;i++){m[i]=(L[i]+R[i])*0.5;if(i%16===0){const d=(L[i]-R[i])*0.5;em+=m[i]*m[i];es+=d*d;}}src[x.role]=m;
+      if(x.role==='full'&&es>em*0.02){const w=new Float32Array(L.length);for(let i=0;i<w.length;i++)w[i]=(L[i]-R[i])*0.5;src.side=w;}}
+    catch(e){console.warn('could not listen to',x.role,e);}}
+  onMsg&&onMsg('Writing chords, tab and notes…');await new Promise(r=>setTimeout(r,30));
+  const any=Object.keys(src).length>0;const st=meta.stretch||1,off=meta.offset||0;
+  const out=Conv.run(parts,any?src:null,sr,t=>t*st+off,fileKey||'');if(any)meta.tuning=Conv.run.cents||0;return out;}
+/* songs imported before Prep could do this: convert them once, the first time they are opened */
+async function upgradeSong(meta,d,onMsg){if(meta.builtin||d.missingStems||!d.parts.some(p=>p.type==='gems'))return;
+  const mark='1:'+(meta.stems||[]).length;if(meta.conv===mark)return;
+  const sig=sigOf(meta),wasAuto=meta.key===(keyFromParts(d.parts)||'');const out=finalizeParts(await toRealNotes(d.parts,d.stems,meta,'',onMsg));
+  meta.conv=mark;meta.srcSig=sig;d.parts=out;if(wasAuto)meta.key=keyFromParts(out)||meta.key;
+  meta.parts=out.map(p=>({id:p.id,role:p.role,type:p.type,label:p.label,count:p.notes.length}));const payload={parts:out,beats:d.beats};
+  if(meta.inline&&out.reduce((a,p)=>a+p.notes.length,0)<=1500)meta.inline=JSON.stringify(payload);else{delete meta.inline;await DB.put('songs',meta.id,payload);}
+  delete meta.cloudNotes;meta.updatedAt=Date.now();Store.saveSong(meta);Cloud.syncUp();}
+
 /* --------------------------- demo songs --------------------------- */
 function demoFromBeats(id,title,bpm,nBeats,sections,notes){const sp=60/bpm;
   const parts=finalizeParts([{role:'piano',type:'pitch',label:'Piano',notes:notes.map(n=>[+(n[0]*sp).toFixed(3),+(n[1]*sp*0.97).toFixed(3),n[2],n[3]])}]);
@@ -1075,6 +1181,7 @@ async function loadSongNow(id,meta,token){
   P.stems=[];P.meta=meta;Store.setPref('lastSong',id);
   $('songSel').value=id;$('stageMsg').hidden=false;$('stageMsg').textContent='Loading…';
   const d=await getSongData(meta,m=>{if(token===P.token)$('stageMsg').textContent=m;});if(token!==P.token)return;
+  try{await upgradeSong(meta,d,m=>{if(token===P.token)$('stageMsg').textContent=m;});}catch(e){console.warn('convert failed',e);}if(token!==P.token)return;
   P.parts=d.parts;P.beats=d.beats||[];P.missing=d;
   P.bar=[];P.bib=[];let bar=0,k=0;for(const b of P.beats){if(b[1]){bar++;k=0;}k++;P.bar.push(Math.max(1,bar));P.bib.push(k);}
   let mem=null;const have=d.stems.filter(s=>s.blob);
@@ -1243,7 +1350,8 @@ function drawStrum(p,tn){const st=(P.meta.stretch||1);const S=strums(p);const tu
     ctx.fillStyle=on?'#ffd23d':(k%sub.length===0?'#c3cad6':'#5a6372');ctx.font=(k%sub.length===0?'800 15px':'700 12px')+' -apple-system,sans-serif';ctx.textAlign='center';ctx.fillText(lbl,x0+k*sw+sw/2,by);}
   ctx.fillStyle='#6b7483';ctx.font='700 10px -apple-system,sans-serif';ctx.textAlign='left';ctx.fillText('↓ down   ↑ up',10,laneY+66);}
 function drawTab(p,tn){const tun=TUNE[p.role]||TUNE.guitar;const nsn=tun.length;const st=(P.meta.stretch||1);
-  const fbH=clamp(H*0.34,96,200);const hasStrum=p.role==='guitar'&&strums(p).length>0;const top=hasStrum?96:30,bot=H-fbH-16;const gap=(bot-top)/(nsn-1);const nowX=Math.max(56,W*0.16);const AH=W<600?2.3:3.2,BH=0.6;const pxs=(W-nowX-10)/AH;
+  const hasStrum=p.role==='guitar'&&strums(p).length>0;let fbH=clamp(H*0.34,96,200),top=hasStrum?96:30;if(H-fbH-16-top<(nsn-1)*14){fbH=0;top=hasStrum?93:34;}   // short screen: the tab gets all the room
+  const bot=H-fbH-(fbH?16:14);const gap=(bot-top)/(nsn-1);const nowX=Math.max(56,W*0.16);const AH=W<600?2.3:3.2,BH=0.6;const pxs=(W-nowX-10)/AH;
   const yOf=s=>top+(nsn-1-s)*gap;
   beatLinesH(tn,AH,BH,nowX,pxs,top-10,bot+10);
   for(let s=0;s<nsn;s++){const y=yOf(s);ctx.fillStyle='rgba(205,213,226,.35)';ctx.fillRect(30,y-0.5-(s<2?0.5:0),W-30,1+(s<2?1:0));
@@ -1260,7 +1368,7 @@ function drawTab(p,tn){const tun=TUNE[p.role]||TUNE.guitar;const nsn=tun.length;
     if(a<=0.03){ctx.strokeStyle='#ff8a3d';ctx.lineWidth=1.5;ctx.stroke();}
     else{ctx.fillStyle=on?'#ffd23d':'#ff8a3d';ctx.fill();ctx.fillStyle='#1b0d00';ctx.font='800 12px -apple-system,sans-serif';ctx.textAlign='center';ctx.fillText(String(n[5]),x,y+4);}
     ctx.globalAlpha=1;}
-  drawFretboard(tun,H-fbH,fbH,active,next);}
+  if(fbH)drawFretboard(tun,H-fbH,fbH,active,next);}
 function drawFretboard(tun,y0,h,active,next){const nsn=tun.length;const maxF=W>620?17:12;const padL=32,padR=10,padT=16,padB=18;
   const fw=(W-padL-padR)/(maxF+0.6);const sg=(h-padT-padB)/(nsn-1);const fx=f=>padL+12+f*fw;const sy=s=>y0+padT+(nsn-1-s)*sg;
   ctx.fillStyle='#131720';ctx.fillRect(0,y0,W,h);ctx.fillStyle='#2b2118';ctx.fillRect(fx(0),y0+padT-7,fx(maxF)-fx(0)+fw*0.5,(nsn-1)*sg+14);
@@ -1289,7 +1397,7 @@ function drawGems(p,tn){const st=(P.meta.stretch||1);const AH=2.2/st;const sy=H-
     ctx.globalAlpha=1;}
   strike(sy,x0,x0+lw*5);
   for(let l=0;l<5;l++){const cx=x0+l*lw+lw/2;ctx.beginPath();ctx.ellipse(cx,sy,lw*0.36,11,0,0,7);ctx.strokeStyle=GEMC[l];ctx.lineWidth=3;ctx.stroke();if(on.has(l)){ctx.fillStyle=GEMC[l];ctx.fill();}}
-  ctx.fillStyle='#6b7483';ctx.font='700 10px -apple-system,sans-serif';ctx.textAlign='center';ctx.fillText('Game chart: 5 colored lanes, not real frets. Real tab needs a MIDI/MusicXML guitar part.',W/2,H-12);}
+  ctx.fillStyle='#6b7483';ctx.font='700 10px -apple-system,sans-serif';ctx.textAlign='center';ctx.fillText('Only the game’s buttons so far: add this song’s audio in Prep and BAM will write the real notes.',W/2,H-12);}
 
 /* drums — lanes per kit piece, kick as a bar across the kit */
 const DLANES=['hihat','crash','snare','tom1','tom2','tom3','ride'];
@@ -1379,6 +1487,7 @@ function renderLayerRow(){const el=$('layerRow');const p=curPart();if(!p){el.hid
   let lanes=[];if(p.type==='drums')lanes=['kick',...drumLanes(p)].map(l=>[l,DNAME[l]]);
   else if(p.type==='pitch'&&p.role!=='guitar'&&p.role!=='bass'&&viewMode(p)==='piano'){const hs=new Set(p.notes.map(handOf));if(hs.size>1)lanes=[['R','Right hand'],['L','Left hand']];}
   if(lanes.length)h+='<span class="lbl" style="margin-left:6px">Build up</span>'+lanes.map(([k,l])=>`<button class="chip${hid.has(k)?' off':' on'}" data-l="${k}">${l}</button>`).join('');
+  if(p.byEar)h+=`<span class="lbl" style="margin-left:6px;text-transform:none;letter-spacing:0;white-space:nowrap">${p.byEar==='stem'?'by ear, from its own track':p.byEar==='mix'?'by ear, from the full mix: rough':'worked out from the other parts: rough'}</span>`;
   el.innerHTML=h;el.hidden=!h;
   el.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{P.view[p.id]=b.dataset.v;VC.kb=null;renderLayerRow();});
   el.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{const k=b.dataset.l;if(hid.has(k))hid.delete(k);else{hid.add(k);if(lanes.every(([x])=>hid.has(x)))hid.delete(k);}renderLayerRow();});}
@@ -1459,7 +1568,7 @@ function renderSheet(){const m=P.meta;if(!m)return;const b=$('sheetBody');const 
       <div class="note">Stretch fixes notes that drift over the song (the file's tempo doesn't quite match the recording).</div>
       <div class="row" style="margin-top:6px"><button class="btn small" id="alignReset">Reset</button></div></div>`;}
   h+=`<div class="grp"><h4>Key</h4><div class="row"><select class="sel" id="keySel" ${demo?'disabled':''}><option value="">Unknown</option>${ALL_KEYS.map(k=>`<option${k===m.key?' selected':''}>${k}</option>`).join('')}</select>
-    ${P.parts.length&&!demo?'<button class="btn small" id="keyAuto">Detect from notes</button>':''}</div></div>`;
+    ${P.parts.length&&!demo?'<button class="btn small" id="keyAuto">Detect from notes</button>':''}</div>${Math.abs(m.tuning||0)>=12?`<div class="note" style="margin-top:6px">This recording is about ${Math.abs(m.tuning)} cents ${m.tuning>0?'sharp':'flat'} of standard tuning. Tune to match, or your instrument will sound off against it.</div>`:''}</div>`;
   if(!demo){h+=`<div class="grp"><h4>Tempo</h4><div class="note">${P.beats.length?'Beat grid: '+(m.beatsFromFile?'from the note file':'from your tap tempo')+' · '+Math.round(currentBpm())+' BPM':'No beat grid yet.'}</div>
     ${m.beatsFromFile?'':`<div class="row wrap" style="margin-top:8px"><button class="btn small" id="tapBtn">Tap tempo</button><span class="val" id="tapVal">${m.bpm?m.bpm+' BPM':'—'}</span><button class="btn small" id="beat1Btn">Beat 1 = right now</button></div>
     <div class="note">Tap along 4+ times, then while it plays press “Beat 1” on a downbeat. That gives you the click, count-in and bar numbers.</div>`}</div>`;
@@ -1543,6 +1652,7 @@ async function handleFiles(files,opts){opts=(opts&&!opts.type)?opts:{};files=[..
           if(!hasDir){const nm=z.name.replace(/\.zip$/i,'');inner.forEach(f=>{try{Object.defineProperty(f,'relPath',{value:nm+'/'+f.name});}catch(_){}});}
           rest=rest.concat(inner);}catch(e){console.error(e);toast('Couldn’t open '+z.name+' ('+e.message+')',5000);}}
       files=rest;}
+    const seen=new Set();files=files.filter(f=>{const k=(f.webkitRelativePath||f.relPath||f.name)+'|'+f.size;if(seen.has(k))return false;seen.add(k);return true;});   // same zip dropped twice
     const groups=groupSongs(files);
     if(groups.length>1&&!Prep.target){await batchImport(groups);return;}}
   const card=$('draft');card.hidden=false;card.innerHTML='<div class="note">Reading files…</div>';card.scrollIntoView({behavior:'smooth',block:'start'});
@@ -1594,7 +1704,7 @@ function renderDraft(){const card=$('draft');const d=Prep.draft;if(!d){card.hidd
   h+='<div class="sub">Notes (what scrolls on screen)</div>';
   if(r){const bits=[r.format,r.bpm?r.bpm+' BPM':'',r.key?'key '+r.key:'',r.sections.length?r.sections.length+' sections':''].filter(Boolean).join(' · ');
     h+=`<div class="note">${esc(d.notes.file)} — ${esc(bits)}</div>`;
-    r.parts.forEach((p,i)=>{h+=`<div class="frow"><input type="checkbox" data-pi="${i}"${p.include?' checked':''}><span class="nm">${ROLE_ICON[p.newRole]||'🎵'} ${esc(p.label)}</span>
+    r.parts.forEach((p,i)=>{h+=`<div class="frow"><input type="checkbox" data-pi="${i}"${p.include?' checked':''}><span class="nm">${ROLE_ICON[p.newRole]||'🎵'} ${esc(p.label.replace(/ ?\(game chart\)/,''))}${p.type==='gems'?' <span class="note">→ '+({guitar:'chords, strumming + tab',bass:'bass tab',piano:'piano notes'}[p.newRole]||'notes')+'</span>':''}</span>
       <select class="inp" data-pr="${i}">${roleOptions(p.newRole,p.type)}</select><span class="ct">${p.notes.length} ${p.type==='drums'?'hits':'notes'}</span></div>`;});}
   else h+=`<div class="note">${tgt?'No new note file — the song keeps its current notes.':'No note file. Add a MIDI, Rock Band / Clone Hero chart or MusicXML for scrolling notes — or let BAM pull parts from your stems below.'}</div>`;
   h+='<div class="sub">Audio (what you hear — and mute)</div>';
@@ -1656,7 +1766,12 @@ async function buildSong(opts){opts=(opts&&!opts.type)?opts:{};const d=Prep.draf
       const ns=await transcribeDrums(stemFor('drums').file,p=>draftStatus('Listening to the drums stem… '+Math.round(p*100)+'%',0.75+p*0.15));
       if(ns.length)parts.push({role:'drums',type:'drums',label:'Drums (from stem)',notes:ns});}
     if(same&&!fresh.length){const nl=new Set(parts.filter(p=>!p.id).map(p=>p.label));parts=parts.filter(p=>!p.id||!nl.has(p.label));}
+    const srcSig=partSig(parts);
+    if(parts.some(p=>p.type==='gems')){const st=inc.map(x=>({role:x.role,blob:x.file}));for(const x of meta.stems||[])if(!st.some(y=>y.role===x.role)){const b=await DB.get('blobs',x.key).catch(()=>null);if(b)st.push({role:x.role,blob:b});}
+      parts=await toRealNotes(parts,st,meta,r&&r.key,m=>draftStatus(m,0.9));meta.conv='1:'+meta.stems.length;}
+    if(fresh.length)meta.srcSig=srcSig;
     parts=finalizeParts(parts);
+    if(same){for(const p of parts){const o=(same.parts||[]).find(x=>x.role===p.role&&x.type===p.type);if(o&&!parts.some(q=>q!==p&&q.id===o.id))p.id=o.id;}}
     if(!meta.key)meta.key=keyFromParts(parts)||'';
     let dur=0;for(const s of inc)dur=Math.max(dur,await mediaDuration(s.file));
     for(const p of parts){const ln=p.notes[p.notes.length-1];if(ln)dur=Math.max(dur,ln[0]+(p.type==='drums'?0.5:(+ln[1]||0.5)));}
