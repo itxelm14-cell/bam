@@ -946,51 +946,7 @@ async function upgradeSong(meta,d,onMsg){if(meta.builtin||d.missingStems||!d.par
   if(meta.inline&&out.reduce((a,p)=>a+p.notes.length,0)<=1500)meta.inline=JSON.stringify(payload);else{delete meta.inline;await DB.put('songs',meta.id,payload);}
   delete meta.cloudNotes;meta.updatedAt=Date.now();Store.saveSong(meta);Cloud.syncUp();}
 
-/* --------------------------- demo songs --------------------------- */
-function demoFromBeats(id,title,bpm,nBeats,sections,notes){const sp=60/bpm;
-  const parts=finalizeParts([{role:'piano',type:'pitch',label:'Piano',notes:notes.map(n=>[+(n[0]*sp).toFixed(3),+(n[1]*sp*0.97).toFixed(3),n[2],n[3]])}]);
-  const beats=[];for(let i=0;i<nBeats;i++)beats.push([+(i*sp).toFixed(4),i%4===0?1:0]);
-  return {id,builtin:true,title,artist:'Demo',bpm,key:keyFromParts(parts),offset:0,stretch:1,stems:[],
-    sections:sections.map(([n,a,b])=>({name:n,start:a*sp,end:b*sp})),_parts:parts,_beats:beats};}
-function chord(s,d,ms,h){return ms.map(m=>[s,d,m,h]);}
-function demoBand(){const bpm=100,b=60/bpm,bars=8;const prog=['Am','F','C','G','Am','F','C','G'];
-  const ROOT={Am:45,F:41,C:48,G:43},TRI={Am:[57,60,64],F:[53,57,60],C:[55,60,64],G:[55,59,62]},PWR={Am:[45,52,57],F:[41,48,53],C:[48,55,60],G:[43,50,55]};
-  const drums=[],bass=[],gtr=[],pno=[],voc=[];
-  for(let bar=0;bar<bars;bar++){const t0=bar*4*b,ch=prog[bar];
-    for(let e=0;e<8;e++)if(!(bar===7&&e>=4))drums.push([t0+e*b/2,'hihat']);
-    drums.push([t0,'kick'],[t0+2*b,'kick']);if(bar%2)drums.push([t0+2.5*b,'kick']);
-    drums.push([t0+b,'snare']);if(bar!==7)drums.push([t0+3*b,'snare']);
-    if(bar===0||bar===4)drums.push([t0,'crash']);
-    if(bar===7)[['tom1',2],['tom1',2.25],['tom2',2.5],['tom2',2.75],['tom3',3],['tom3',3.25],['snare',3.5],['snare',3.75]].forEach(([l,x])=>drums.push([t0+x*b,l]));
-    for(let q=0;q<4;q++)bass.push([t0+q*b,b*0.9,ROOT[ch]]);
-    [[0,1],[1.5,0.5],[2,1],[3,0.5],[3.5,0.5]].forEach(([x,d])=>PWR[ch].forEach(m=>gtr.push([t0+x*b,d*b*0.95,m])));
-    TRI[ch].forEach(m=>pno.push([t0,4*b*0.98,m,'R']));pno.push([t0,2*b*0.95,ROOT[ch],'L'],[t0+2*b,2*b*0.95,ROOT[ch]+12,'L']);}
-  const mel=[[0,[64,1],[64,1],[62,1],[60,1]],[1,[57,2],[60,2]],[2,[60,1],[62,1],[64,1],[67,1]],[3,[64,2],[62,2]],
-             [4,[69,1],[67,1],[64,1],[62,1]],[5,[60,1],[62,1],[64,2]],[6,[67,1],[64,1],[62,1],[60,1]],[7,[62,3]]];
-  const syl=['Play','it','slow','first,','then','build','it','up','a-','gain,','loop','the','hard','part','till','it','sticks','and','then','let','go'];let si=0;
-  for(const [bar,...ns] of mel){let x=0;for(const [m,d] of ns){voc.push([bar*4*b+x*b,d*b*0.92,m,syl[si++%syl.length]]);x+=d;}}
-  const parts=finalizeParts([{role:'drums',type:'drums',label:'Drums',notes:drums},{role:'bass',type:'pitch',label:'Bass',notes:bass},
-    {role:'guitar',type:'pitch',label:'Guitar',notes:gtr},{role:'piano',type:'pitch',label:'Piano',notes:pno},{role:'vocals',type:'vocal',label:'Vocals',notes:voc}]);
-  const beats=[];for(let i=0;i<bars*4;i++)beats.push([+(i*b).toFixed(4),i%4===0?1:0]);
-  return {id:'demo-band',builtin:true,title:'Demo: BAM Band (every instrument)',artist:'Demo',bpm,key:'A minor',offset:0,stretch:1,stems:[],
-    sections:[{name:'Verse',start:0,end:16*b},{name:'Chorus',start:16*b,end:32*b}],_parts:parts,_beats:beats};}
-const DEMOS=[
-  demoBand(),
-  demoFromBeats('demo-ode','Demo: Ode to Joy (piano)',100,32,[['Phrase A',0,16],['Phrase B',16,32]],[
-    [0,1,64,'R'],[1,1,64,'R'],[2,1,65,'R'],[3,1,67,'R'],[4,1,67,'R'],[5,1,65,'R'],[6,1,64,'R'],[7,1,62,'R'],
-    [8,1,60,'R'],[9,1,60,'R'],[10,1,62,'R'],[11,1,64,'R'],[12,1.5,64,'R'],[13.5,.5,62,'R'],[14,2,62,'R'],
-    [16,1,64,'R'],[17,1,64,'R'],[18,1,65,'R'],[19,1,67,'R'],[20,1,67,'R'],[21,1,65,'R'],[22,1,64,'R'],[23,1,62,'R'],
-    [24,1,60,'R'],[25,1,60,'R'],[26,1,62,'R'],[27,1,64,'R'],[28,1.5,62,'R'],[29.5,.5,60,'R'],[30,2,60,'R'],
-    ...[0,4,8,12,16,20,24].flatMap(b=>[...chord(b,2,[48,52,55],'L'),...chord(b+2,2,[43,47,50],'L')]),...chord(28,2,[43,47,50],'L'),...chord(30,2,[48,52,55],'L')]),
-  demoFromBeats('demo-earl','Demo: Earl Grey Tea — chords (piano)',92,48,[['Verse',0,16],['Chorus',16,32],['Bridge',32,48]],(()=>{
-    const RH={Am:[57,60,64],G:[55,59,62],F:[53,57,60],C:[60,64,67]},LH={Am:[45,52],G:[43,50],F:[41,48],C:[48,55]};
-    const seq=['Am','G','F','Am','G','F','Am','G','F','G','Am','G','F','G','Am','G','F','G','C','G','Am','G','F','G'];
-    const a=[];seq.forEach((c,i)=>{RH[c].forEach(m=>a.push([i*2,2,m,'R']));LH[c].forEach(m=>a.push([i*2,2,m,'L']));});return a;})()),
-  demoFromBeats('demo-scale','Demo: Scale (hands separately)',84,16,[['Up',0,8],['Down',8,16]],(()=>{const a=[];
-    [60,62,64,65,67,69,71,72].forEach((m,i)=>a.push([i,1,m,'R'],[8+i,1,72-[0,1,3,5,7,8,10,12][i],'R']));
-    [48,50,52,53,55,57,59,60].forEach((m,i)=>a.push([i,1,m,'L'],[8+i,1,60-[0,1,3,5,7,8,10,12][i],'L']));return a;})())
-];
-const findSong=id=>Store.song(id)||DEMOS.find(d=>d.id===id)||null;
+const findSong=id=>Store.song(id)||null;
 
 /* ------------------------- song data access ------------------------- */
 /* ---------------- cloud copies: notes + audio in your own Firebase account ----------------
@@ -1172,6 +1128,13 @@ function stopPlay(){clearTimeout(P.countT);P.counting=false;Clock.pause();setPla
 function setPlayBtn(on){$('bPlay').textContent=on?'❚❚':'▶\uFE0E';}
 function currentBpm(){const b=P.beats;if(b.length>1){const tn=inv(Clock.time());let i=clamp(lb(b,tn),1,b.length-1);const d=(b[i][0]-b[i-1][0])*((P.meta.stretch)||1);if(d>0.15)return 60/d;}return P.meta.bpm||100;}
 
+let booted=false;
+/* open the last song, or the newest one, or show an empty stage */
+function openLast(){booted=true;const last=Store.pref('lastSong','');const mine=Object.values(Store.songs()).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  const m=findSong(last)||mine[0];if(m)return loadSong(m.id);
+  P.token++;stopPlay();P.meta=null;P.stems=[];P.parts=[];P.beats=[];P.phrases=[];P.loop.on=false;Clock.reset('synth',[],0);
+  ['partChips','secRow','layerRow','phraseRow','hud'].forEach(k=>{if($(k))$(k).innerHTML='';});
+  $('stageMsg').hidden=false;$('stageMsg').textContent=Store.signedIn()?'No songs yet. Add one in Prep.':'No songs here yet.\nSign in (top left) or add one in Prep.';}
 async function loadSong(id){
   const meta=findSong(id);if(!meta)return;
   const token=++P.token;stopPlay();P.loading=true;try{await loadSongNow(id,meta,token);}finally{if(token===P.token)P.loading=false;}}
@@ -1474,8 +1437,7 @@ function updateHud(tn){let s='';if(P.beats.length){const i=lb(P.beats,tn+0.001)-
 /* ============================ PLAY UI ============================ */
 function refreshSongSel(){const sel=$('songSel');const cur=P.meta?P.meta.id:sel.value;
   const mine=Object.values(Store.songs()).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-  sel.innerHTML=(mine.length?'<optgroup label="Your songs">'+mine.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join('')+'</optgroup>':'')+
-    '<optgroup label="Demos">'+DEMOS.map(s=>`<option value="${s.id}">${esc(s.title)}</option>`).join('')+'</optgroup>';
+  sel.innerHTML=(mine.length?'<optgroup label="Your songs">'+mine.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join('')+'</optgroup>':'<option value="">No songs yet</option>');
   if(cur&&findSong(cur))sel.value=cur;}
 function renderPartChips(){const el=$('partChips');
   if(!P.parts.length){el.innerHTML='<span class="lbl" style="padding:0 6px">no notes yet</span>';return;}
@@ -1535,11 +1497,11 @@ function bindPlay(){
   sk.oninput=()=>{const d=Clock.duration();if(d){Clock.seek(sk.value/1000*d);resetPtrs();P.trail=[];}};
   $('speed').oninput=e=>{P.speed=e.target.value/100;$('speedVal').textContent=e.target.value+'%';Clock.setRate(P.speed);resetPtrs();};
   $('fade').oninput=e=>{P.fade=e.target.value/100;$('fadeVal').textContent=e.target.value+'%';};
-  $('bMine').onclick=()=>{P.muteMine=!P.muteMine;const matched=applyMix();resetPtrs();updateMineBtn();
+  $('bMine').onclick=()=>{if(!curPart())return;P.muteMine=!P.muteMine;const matched=applyMix();resetPtrs();updateMineBtn();
     const p=curPart();if(P.muteMine&&Clock.mode==='stems'&&!matched)toast(`No separate ${ROLE_LABEL[p.role].toLowerCase()} stem in this song — add Demucs stems in Prep to drop just this part`,4500);
     else if(P.muteMine)toast(`${ROLE_LABEL[p.role]} muted — your turn`);};
-  $('bLearned').onclick=()=>{if(!P.meta||P.meta.builtin){toast('Demo songs don’t save progress — build your own song in Prep');return;}const n=P.loop.on?P.loop.name:'Whole song';Store.toggleMastered(P.meta.id,n);renderSecRow();toast(Store.mastered(P.meta.id,n)?'✓ '+n+' marked learned':n+' unmarked');};
-  $('bTools').onclick=()=>{$('sheet').hidden=false;renderSheet();};
+  $('bLearned').onclick=()=>{if(!P.meta||P.meta.builtin){toast('Add a song in Prep first');return;}const n=P.loop.on?P.loop.name:'Whole song';Store.toggleMastered(P.meta.id,n);renderSecRow();toast(Store.mastered(P.meta.id,n)?'✓ '+n+' marked learned':n+' unmarked');};
+  $('bTools').onclick=()=>{if(!P.meta){toast('Add a song in Prep first');return;}$('sheet').hidden=false;renderSheet();};
   $('sheetX').onclick=()=>{$('sheet').hidden=true;};
   $('sheet').onclick=e=>{if(e.target.id==='sheet')$('sheet').hidden=true;};
   document.addEventListener('keydown',e=>{if(!$('view-play').classList.contains('on')||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
@@ -1608,7 +1570,7 @@ function renderSheet(){const m=P.meta;if(!m)return;const b=$('sheetBody');const 
   const ts=$('titleSave');if(ts)ts.onclick=()=>{const v=$('titleIn').value.trim();if(v){m.srcKey=metaKey(m);m.title=v;saveMeta();refreshSongSel();toast('Renamed');}};
   const af=$('addFiles');if(af)af.onclick=()=>{$('sheet').hidden=true;setTarget(m.id);showTab('prep');};
   const ds=$('delSong');if(ds)ds.onclick=async()=>{if(delArm<Date.now()){delArm=Date.now()+4000;renderSheet();return;}delArm=0;
-    for(const s of m.stems||[]){await DB.del('blobs',s.key).catch(()=>{});Cloud.del(s.key,s.cloud);}Cloud.del(Cloud.notesKey(m.id),m.cloudNotes);await DB.del('songs',m.id).catch(()=>{});Store.delSong(m.id);$('sheet').hidden=true;refreshSongSel();loadSong('demo-band');toast('Song deleted');};}
+    for(const s of m.stems||[]){await DB.del('blobs',s.key).catch(()=>{});Cloud.del(s.key,s.cloud);}Cloud.del(Cloud.notesKey(m.id),m.cloudNotes);await DB.del('songs',m.id).catch(()=>{});Store.delSong(m.id);$('sheet').hidden=true;P.meta=null;refreshSongSel();openLast();toast('Song deleted');};}
 async function persistPayload(){const m=P.meta;if(!m||m.builtin)return;const payload={parts:P.parts.map(p=>{const q={...p};delete q._lanes;delete q._rng;delete q._strums;delete q._off;delete q._chordRatio;return q;}),beats:P.beats};
   if(m.inline)m.inline=JSON.stringify(payload);else{await DB.put('songs',m.id,payload);m.cloudNotes=0;Store.saveSong(m);Cloud.syncUp();}}
 
@@ -1788,7 +1750,7 @@ async function buildSong(opts){opts=(opts&&!opts.type)?opts:{};const d=Prep.draf
     showTab('play');await loadSong(id);toast(`${same?'Files attached to':'Built'} “${meta.title}” — ${parts.length} part${parts.length===1?'':'s'}, ${meta.stems.length} stem${meta.stems.length===1?'':'s'}`,4000);return id;}
   catch(e){console.error(e);if(opts.auto)throw e;draftStatus('Something went wrong: '+e.message);btn.disabled=false;cb.disabled=false;}}
 async function renderLib(){const el=$('lib');const songs=Object.values(Store.songs()).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-  if(!songs.length){el.innerHTML='<div class="note">No songs yet — drop files above, or try the demos in Play.</div>';return;}
+  if(!songs.length){el.innerHTML='<div class="note">No songs yet — drop files above.</div>';return;}
   el.innerHTML=songs.map(s=>{const roles=[...new Set((s.parts||[]).map(p=>p.role))].map(r=>ROLE_LABEL[r]).join(' · ')||'no notes';
     return `<div class="libi" data-id="${esc(s.id)}"><div style="flex:1;min-width:0"><div class="t">${esc(s.title)}</div>
       <div class="m">${s.artist?esc(s.artist)+' · ':''}${esc(roles)} · ${(s.stems||[]).length} stem${(s.stems||[]).length===1?'':'s'} <span class="need" data-need></span></div></div>
@@ -1895,12 +1857,12 @@ function setupAcct(){const b=$('acct');let signed=false;
   b.onclick=()=>{if(signed)Store.signOut();else Store.signIn();};}
 function boot(){
   Store.initLocal();setupAcct();
-  Store.onChange(()=>{refreshSongSel();if($('view-prep').classList.contains('on'))renderLib();
+  Store.onChange(()=>{refreshSongSel();if(booted&&!P.meta&&!P.loading)openLast();if($('view-prep').classList.contains('on'))renderLib();
     if(P.meta&&!P.meta.builtin){const m=Store.song(P.meta.id);if(m&&m!==P.meta){P.meta=m;renderSecRow();}}migrateLegacy();});
   if(FIREBASE_CONFIG){$('acct').textContent='Sign in to sync';Store.initCloud(FIREBASE_CONFIG);}
   ['play','prep','tuner'].forEach(x=>$('tab-'+x).onclick=()=>showTab(x));
   bindPlay();bindPrep();$('tuMic').onclick=tunerMic;$('tuKeyBtn').onclick=tunerKey;
-  migrateLegacy().then(()=>{refreshSongSel();const last=Store.pref('lastSong','demo-band');loadSong(findSong(last)?last:'demo-band');});
+  migrateLegacy().then(()=>{refreshSongSel();openLast();});
   setInterval(sched,25);requestAnimationFrame(frame);
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){if(Clock.playing||P.counting)stopPlay();}   // iPhone freezes the page in the background; stop cleanly
