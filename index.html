@@ -1426,6 +1426,37 @@ function drawAudioOnly(tn){const dur=Clock.duration()||1;const a=Clock.time();co
   if(P.beats.length){const i=lb(P.beats,tn+0.001)-1;if(i>=0){const ph=clamp((tn-P.beats[i][0])*4,0,1);ctx.fillStyle='rgba(255,138,61,'+(0.85-ph*0.8)+')';ctx.beginPath();ctx.arc(W/2,H*0.4+30,P.beats[i][1]?9:6,0,7);ctx.fill();}}
   if(P.mic&&P.live!=null){ctx.fillStyle='#53d98a';ctx.font='800 16px -apple-system,sans-serif';ctx.fillText('You: '+nNameO(P.live),W/2,H*0.22);}}
 
+/* ------------------- Logic Pro template: tempo, time signature and section markers as a MIDI file ------------------- */
+function logicMidi(meta,beats){const st=meta.stretch||1,off=meta.offset||0;let k=beats.findIndex(b=>b[1]);if(k<0)k=0;
+  while(k<beats.length&&beats[k][0]*st+off<-0.2)k++;while(k<beats.length&&!beats[k][1])k++;
+  const B=beats.slice(k).map(b=>[b[0]*st+off,b[1]]);if(B.length<4)return null;
+  const downs=[];B.forEach((b,i)=>{if(b[1])downs.push(i);});const n=B.length,avg=(B[n-1][0]-B[0][0])/(n-1);
+  const nb0=downs.length>1?downs[1]-downs[0]:4,eighth=60/avg>180&&(nb0===3||nb0===6);const PPQ=960,U=eighth?480:960;   // counts are 8th notes in fast 3 or 6
+  let sx=0,sy=0,sxx=0,sxy=0;B.forEach((b,i)=>{sx+=i;sy+=b[0];sxx+=i*i;sxy+=i*b[0];});const m=(n*sxy-sx*sy)/(n*sxx-sx*sx),c=(sy-m*sx)/n;const steady=B.every((b,i)=>Math.abs(c+m*i-b[0])<0.08);
+  const ev=[];const vlq=x=>{const o=[x&127];while(x>>=7)o.unshift(x&127|128);return o;};const txt=s=>[...new TextEncoder().encode(s.normalize('NFKD').replace(/[–—]/g,'-').replace(/[’‘]/g,"'").replace(/[^\x20-\x7e]/g,''))];
+  const add=(tick,ord,type,data)=>ev.push([tick,ord,[255,type,...vlq(data.length),...data]]);
+  const tempo=(tick,spb)=>{const us=Math.round(spb*1e6*PPQ/U);add(tick,1,81,[us>>16&255,us>>8&255,us&255]);};
+  add(0,0,3,txt(meta.title));let last=0;downs.forEach((d,j)=>{const e=j+1<downs.length?downs[j+1]:n-1;const nb=j+1<downs.length?e-d:last||nb0;if(nb!==last&&nb>0){add(d*U,0,88,[nb,eighth?3:2,24,8]);last=nb;}
+    if(!steady&&e>d)tempo(d*U,(B[e][0]-B[d][0])/(e-d));});if(steady)tempo(0,m);
+  const near=t=>{let bi=0,bd=1e9;for(let i=0;i<n;i++){const d=Math.abs(B[i][0]-t)-(B[i][1]?avg*0.6:0);if(d<bd){bd=d;bi=i;}}return bi;};
+  const marks=(meta.sections||[]).slice().sort((a,b)=>a.start-b.start).map(s=>[near(s.start*st+off),s.name]);if(!marks.length||marks[0][0]>0)marks.unshift([0,'Start']);
+  const seen=new Set();for(const [i,name] of marks){if(seen.has(i))continue;seen.add(i);add(i*U,2,6,txt(name));}add((n-1)*U,2,6,txt('End'));
+  ev.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const be=(x,l)=>Array.from({length:l},(_,i)=>x>>>8*(l-1-i)&255);const tr=d=>[77,84,114,107,...be(d.length,4),...d];
+  let t=0,d=[];for(const e of ev){d.push(...vlq(e[0]-t),...e[2]);t=e[0];}d.push(...vlq(U),255,47,0);
+  const names=['Drums','Bass','Guitar','Keys','Vocals'];const tracks=[tr(d),...names.map(x=>{const y=txt(x);return tr([0,255,3,y.length,...y,...vlq((n-1)*U),255,47,0]);})];
+  return {bytes:new Uint8Array([77,84,104,100,0,0,0,6,0,1,...be(tracks.length,2),...be(PPQ,2),...[].concat(...tracks)]),bpm:60/m*(eighth?0.5:1),steady,start:B[0][0],marks:seen.size};}
+const logicName=t=>t.replace(/[^\w ()'-]+/g,'').trim()+' - Logic template.mid';
+function zipStore(files){const T=[];for(let i=0;i<256;i++){let c=i;for(let k=0;k<8;k++)c=c&1?0xEDB88320^c>>>1:c>>>1;T[i]=c>>>0;}const crc=u=>{let c=~0;for(const b of u)c=T[(c^b)&255]^c>>>8;return ~c>>>0;};const le=(x,l)=>Array.from({length:l},(_,i)=>x>>>8*i&255);
+  const out=[],cd=[];let off=0;for(const [name,u] of files){const nm=[...new TextEncoder().encode(name)],h=[...le(20,2),...le(0x800,2),0,0,0,0,0x21,0x5d,...le(crc(u),4),...le(u.length,4),...le(u.length,4),...le(nm.length,2),0,0];
+    const l=new Uint8Array([80,75,3,4,...h,...nm]);out.push(l,u);cd.push(new Uint8Array([80,75,1,2,20,0,...h,0,0,0,0,0,0,0,0,0,0,...le(off,4),...nm]));off+=l.length+u.length;}
+  const cs=cd.reduce((a,x)=>a+x.length,0);return new Blob([...out,...cd,new Uint8Array([80,75,5,6,0,0,0,0,...le(files.length,2),...le(files.length,2),...le(cs,4),...le(off,4),0,0])],{type:'application/zip'});}
+async function saveFile(blob,name){const f=new File([blob],name,{type:blob.type});if(IOS&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return;}catch(e){if(e.name==='AbortError')return;}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);}
+async function logicOne(){const r=P.meta&&logicMidi(P.meta,P.beats);if(!r){toast('This song needs a beat grid first. Tap the tempo in ☰');return;}
+  await saveFile(new Blob([r.bytes],{type:'audio/midi'}),logicName(P.meta.title));toast('In Logic, use File > Open (not Import) so the tempo and markers come in',5000);}
+async function logicAll(){const files=[],skip=[];for(const m of Object.values(Store.songs())){try{const d=await getSongData(m);const r=logicMidi(m,d.beats||[]);if(r)files.push([logicName(m.title),r.bytes]);else skip.push(m.title);}catch(e){skip.push(m.title);}}
+  if(!files.length){toast('No songs with a beat grid yet');return;}await saveFile(zipStore(files),'BAM Logic templates.zip');toast(`${files.length} Logic templates${skip.length?'. Skipped: '+skip.join(', '):''}`,5000);}
+
 /* ------------------- drum summary: the part written out as patterns to memorize ------------------- */
 const DS_ROWS=['crash','ride','hihat','tom1','tom2','tom3','snare','kick'];
 let DS=null,dsTest=false;
@@ -1606,6 +1637,7 @@ function renderSheet(){const m=P.meta;if(!m)return;const b=$('sheetBody');const 
       <div class="row wrap" style="margin-top:8px">${TAGS.map(t=>`<button class="chip${t===P.tag?' on':''}" data-tag="${t}">${t}</button>`).join('')}</div>
       <div class="row" style="margin-top:8px"><button class="btn small pri" id="markBtn">${P.pend==null?'● Mark start':'■ Mark end'}</button>${P.pend!=null?'<button class="btn small" id="markCancel">Cancel</button>':''}</div>
       ${(m.sections||[]).map((s,i)=>`<div class="mixrow"><span class="nm">${esc(s.name)} <span class="note">${fmt(at(s.start))}–${fmt(at(s.end))}</span></span><button class="btn small" data-ren="${i}">Rename</button><button class="btn small danger" data-sdel="${i}">✕</button></div>`).join('')}</div>`;
+    h+=`<div class="grp"><h4>Logic Pro template</h4><div class="note">A file with this song’s tempo, time signature and your section names as markers. In Logic, choose File > Open and pick it, then record.</div><div class="row" style="margin-top:8px"><button class="btn small pri" id="logicBtn">Download for Logic</button></div></div>`;
     h+=`<div class="grp"><h4>Song</h4><div class="two"><input class="inp" id="titleIn" value="${esc(m.title)}"><button class="btn small" id="titleSave">Save name</button></div>
       <div class="row wrap" style="margin-top:8px"><button class="btn small" id="addFiles">Add files to this song</button><button class="btn small danger" id="delSong">${delArm>Date.now()?'Tap again to delete':'Delete song'}</button></div>
       <div class="note" style="margin-top:6px">${m.notesSource?'Notes from '+esc(m.notesSource)+'. ':''}${(m.stems||[]).length} audio stem${(m.stems||[]).length===1?'':'s'}.</div></div>`;}
@@ -1618,6 +1650,7 @@ function renderSheet(){const m=P.meta;if(!m)return;const b=$('sheetBody');const 
   const sv=$('synthVol');if(sv)sv.oninput=()=>{Synth.vol=sv.value/100;};
   b.querySelectorAll('[data-off]').forEach(x=>x.onclick=()=>{const keep=inv(Clock.time());m.offset=+((m.offset||0)+(+x.dataset.off)).toFixed(3);Clock.seek(at(keep));resetPtrs();saveMeta();renderSheet();});
   const stv=$('stretch');if(stv){stv.oninput=()=>{m.stretch=stv.value/1000;$('stretchVal').textContent=(m.stretch*100).toFixed(1)+'%';resetPtrs();};stv.onchange=()=>saveMeta();}
+  const lg=$('logicBtn');if(lg)lg.onclick=logicOne;
   const ar=$('alignReset');if(ar)ar.onclick=()=>{m.offset=0;m.stretch=1;resetPtrs();saveMeta();renderSheet();};
   const ks=$('keySel');if(ks)ks.onchange=()=>{m.key=ks.value;saveMeta();};
   const ka=$('keyAuto');if(ka)ka.onclick=()=>{m.key=keyFromParts(P.parts)||'';saveMeta();renderSheet();toast('Key: '+(m.key||'not enough notes'));};
@@ -1823,6 +1856,7 @@ async function renderLib(){const el=$('lib');const songs=Object.values(Store.son
     return `<div class="libi" data-id="${esc(s.id)}"><div style="flex:1;min-width:0"><div class="t">${esc(s.title)}</div>
       <div class="m">${s.artist?esc(s.artist)+' · ':''}${esc(roles)} · ${(s.stems||[]).length} stem${(s.stems||[]).length===1?'':'s'} <span class="need" data-need></span></div></div>
       <button class="btn small pri" data-act="play">Practice</button><button class="btn small" data-act="add">Add files</button></div>`;}).join('');
+  el.insertAdjacentHTML('beforeend','<div class="row" style="margin-top:12px"><button class="btn small" id="logicAll">Logic templates for all songs (.zip)</button></div>');$('logicAll').onclick=logicAll;
   el.querySelectorAll('.libi').forEach(row=>{const id=row.dataset.id;
     row.querySelector('[data-act=play]').onclick=()=>{showTab('play');loadSong(id);};
     row.querySelector('[data-act=add]').onclick=()=>{setTarget(id);$('prepScroll').scrollTo({top:0,behavior:'smooth'});};
