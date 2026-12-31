@@ -1,6 +1,6 @@
 /* BAM offline support: newest version when online, last saved version when not. */
 const CACHE = 'bam-app-v1';
-const FILES = ['./', 'manifest.webmanifest'];
+const FILES = ['./', 'manifest.webmanifest', 'archivo.woff2'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
