@@ -51,12 +51,12 @@
   .dsn{flex:0 0 auto;min-width:36px;height:36px;padding:0 6px;border-radius:10px;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-weight:800;color:#ffd23d}
   .dsb ul{margin:8px 0 0;padding-left:18px}.dsb p{margin:8px 0 0}
   .dsg{--dl:66px;margin-top:10px}.dsg .r{display:flex;align-items:center;gap:clamp(4px,1.4vw,10px);height:var(--dh,24px)}
-  .dsg .r>span{flex:0 0 var(--dl);font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap}.dsg .r.off>span{color:var(--faint);font-weight:600}
+  .dsg .r>span{flex:0 0 var(--dl);font-size:13px;font-weight:700;color:var(--c,var(--ink));white-space:nowrap}.dsg .r.off>span{color:var(--faint);font-weight:600}
   .dsg .bt{flex:1;display:flex;gap:3px;min-width:0}.dsg i{flex:1;min-width:0;height:calc(var(--dh,24px) - 5px);border-radius:5px;background:#2b303b;box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 1px 0 rgba(0,0,0,.45)}
-  .dsg i.on{background:linear-gradient(#fff,#e9ebf0);box-shadow:0 0 9px rgba(255,255,255,.28)}.dsg i.add{background:var(--accent);box-shadow:0 0 9px rgba(255,210,61,.4)}.dsg i.cut{background:none;box-shadow:inset 0 0 0 1.5px var(--warn)}
+  .dsg i.on{background:var(--c);box-shadow:none}.dsg i.add{outline:2px solid #fff}.dsg i.cut{background:none;box-shadow:inset 0 0 0 2px var(--c)}
   .dsg .hd{height:28px}.dsg .hd .bt{justify-content:center;padding-bottom:3px;border-bottom:3px solid #474d59;border-radius:1px;color:var(--dim);font-size:14px;font-weight:800;line-height:1.2}
   .dsg .hd .bt.now{color:var(--accent);border-color:var(--accent)}.dsg i.ph{outline:2px solid rgba(255,210,61,.5);outline-offset:0}.dsg i.on.ph{background:#fff;transform:scale(1.16);box-shadow:0 0 16px rgba(255,255,255,.75);outline:0}
-  .dsg .r.hit>span{color:var(--accent)}.dsk{margin-top:8px;font-size:12px;color:var(--dim)}.dsk b{color:var(--accent)}.dsk em{font-style:normal;color:var(--warn)}
+  .dsg .r.hit>span{color:#fff}.dsk{margin-top:8px;font-size:12px;color:var(--dim)}.dsk b{color:var(--ink)}.dsk em{font-style:normal;color:var(--ink)}
   .dsv{background:linear-gradient(#262a33,#14171e);border:1px solid #3a404d;border-radius:20px;padding:14px 14px 16px;margin:0 0 16px;max-width:640px}.dsv .dsg{--dh:28px}
   .dsv .top{text-align:center}.dsv .top small{color:var(--accent);font-size:13px;font-weight:700}.dsv .top h2{margin:0;font-size:26px;line-height:1.15;font-weight:900}.dsv .top p{margin:3px 0 0;color:var(--dim);font-size:13px}
   .dsv .hits{text-align:center;color:var(--accent);font-weight:900;font-size:20px;height:26px;margin-top:10px;white-space:nowrap;overflow:hidden}
@@ -174,7 +174,7 @@
   .co-tip{border:0;background:none;padding:0;text-align:left;font-size:17px;line-height:26px;font-weight:800;color:#a3adbc;cursor:pointer;flex:0 0 26px;white-space:nowrap;overflow:hidden}.co-tip.ok{color:var(--good)}.co-tip.off{color:var(--rh)}.co-tip.ask{color:var(--accent)}
   .co-lanes{display:flex;gap:4px;flex:0 0 44px}.co-lanes[hidden]{display:none}
   .ln{border:0;border-radius:10px;background:#2c3340;color:var(--ink);font-size:14px;font-weight:700;padding:0 2px;cursor:pointer;white-space:nowrap;overflow:hidden}
-  .ln.off{background:transparent;box-shadow:inset 0 0 0 2px #3a414e;color:#a3adbc}.ln.hit{color:var(--accent)}.co-lanes .ln{flex:1;min-width:0;font-size:12px}
+  .ln[data-r],[data-r]>.ln{background:var(--c);color:#14171f;font-weight:800}.ln.off,[data-r]>.ln.off,.ln.off[data-r]{background:transparent;box-shadow:inset 0 0 0 2px #3a414e;color:#a3adbc}[data-r]>.ln.hit{box-shadow:inset 0 0 0 3px #fff}.co-lanes .ln{flex:1;min-width:0;font-size:12px}
   .co-steps{display:grid;grid-template-columns:1fr 1fr;gap:4px}.co-steps[hidden]{display:none}
   .co-steps button{min-width:0;min-height:44px;padding:0 10px;border:0;border-radius:10px;background:none;color:#b4bdca;font-size:14px;line-height:16px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;cursor:pointer}
   .co-steps button.done{color:#7be6a7}.co-steps button.on{background:#3a3417;color:var(--accent)}
@@ -189,7 +189,7 @@
   .cg .r{flex:1;min-height:0;max-height:72px;display:flex;gap:clamp(6px,1.6vw,10px)}.cg .r.hd{flex:0 0 22px}.cg .r>.ln,.cg .r>.sp{flex:0 0 var(--lw)}
   .cg .cs{flex:1;min-width:0;display:flex;gap:clamp(6px,1.6vw,10px)}.cg .bt{flex:1;min-width:0;display:flex;gap:3px}
   .cg .hd .bt{justify-content:center;font-size:15px;line-height:17px;font-weight:800;color:#a3adbc;border-bottom:3px solid #3a414e}.cg .hd .bt.now{color:var(--accent);border-color:var(--accent)}
-  .cg i{flex:1;min-width:0;border-radius:6px;background:#232935}.cg i.on{background:rgba(223,227,234,var(--fade,1));box-shadow:none}.cg i.ph{background:#4a4322}.cg .off i.on{background:#3f4858}.cg .r:not(.off) i.on.ph{background:#fff;box-shadow:0 0 18px rgba(255,255,255,.7)}.cg .off i.on.ph{background:#6a6240}
+  .cg i{flex:1;min-width:0;border-radius:6px;background:#232935}.cg i.on{background:var(--c);opacity:var(--fade,1)}.cg i.ph{background:#4a4322}.cg .off i.on{background:#3f4858;opacity:1}.cg .r:not(.off) i.on.ph{background:#fff;box-shadow:0 0 18px var(--c)}.cg .off i.on.ph{background:#6a6240}
   /* guitar: this chord, the next two, and the strum */
   .cc{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px}.cc[hidden]{display:none}
   .cc-boxes{flex:1;min-height:0;display:flex;gap:6px}.cc-boxes button{flex:1 1 0;min-width:0;border:0;background:none;color:var(--ink);padding:0;display:flex;flex-direction:column;align-items:stretch;cursor:pointer;border-radius:12px}.cc-boxes button:first-child{flex-grow:1.45}
@@ -1391,7 +1391,7 @@ function drawGems(p,tn){const st=(P.meta.stretch||1);const AH=2.2/st;const sy=H-
 
 /* drums — lanes per kit piece, kick as a bar across the kit */
 const DLANES=['hihat','crash','snare','tom1','tom2','tom3','ride'];
-const DCOL={hihat:'#ffd23d',crash:'#53d98a',snare:'#ff4d5a',tom1:'#ffbf3d',tom2:'#3d9bff',tom3:'#36c37a',ride:'#6fb5ff',kick:'#ff8a3d'};
+const DCOL={hihat:'#ffd23d',crash:'#53d98a',snare:'#ff4d5a',tom1:'#e3b5ff',tom2:'#b98cff',tom3:'#ff8ad8',ride:'#6fb5ff',kick:'#ff8a3d'};
 const DNAME={hihat:'Hi-hat',crash:'Crash',snare:'Snare',tom1:'Tom 1',tom2:'Tom 2',tom3:'Floor tom',ride:'Ride',kick:'Kick'};
 function drumLanes(p){if(p._lanes)return p._lanes;const s=new Set(p.notes.map(n=>n[1]));p._lanes=DLANES.filter(l=>s.has(l));if(!p._lanes.length)p._lanes=['snare'];return p._lanes;}
 function drawDrums(p,tn){const st=(P.meta.stretch||1);const AH=2/st;const lanes=drumLanes(p);const hid=hiddenSet(p);const labH=34;const sy=H-labH-8;
@@ -1501,7 +1501,7 @@ function renderDrumSum(){const el=$('drumSum');const p=curPart();const on=!!(P.m
   const words=a=>`<details><summary>Read it in words</summary>${a}</details>`;
   R.forEach((r,i)=>{const pt=r.pt,x=pt.unit[0];let body;
     if(pt.rest)body=list(['Rest: no drums']);
-    else if(pt.base)body=dsGrid(x,D.sub,lanes,pt.base)+`<div class="dsk">Same as ${pt.base.o.name}, with ${[pt.base.add.length?'<b>yellow added</b>':'',pt.base.cut.length?'<em>red outlines left out</em>':''].filter(Boolean).join(' and ')}</div>`+words(list(dsText(x,D.sub)));
+    else if(pt.base)body=dsGrid(x,D.sub,lanes,pt.base)+`<div class="dsk">Same as ${pt.base.o.name}, with ${[pt.base.add.length?'<b>white-edged hits added</b>':'',pt.base.cut.length?'<em>hollow hits left out</em>':''].filter(Boolean).join(' and ')}</div>`+words(list(dsText(x,D.sub)));
     else body=pt.unit.map((y,j)=>(r.u>1?`<p><b>Bar ${j+1}</b></p>`:'')+dsGrid(y,D.sub,lanes)).join('')+words(pt.unit.map((y,j)=>(r.u>1?`<p><b>Bar ${j+1}</b></p>`:'')+list(dsText(y,D.sub))).join(''));
     if(!r.first&&!pt.rest)body=`<details><summary>Same as before. Show the grid</summary>${body}</details>`;
     h+=`<div class="dsc${dsTest&&!pt.rest?' hid':''}" data-c="${i}"><div class="dst"><span class="dsn">${pt.name}</span><div><strong>${pt.rest?nb(r.u*r.r):r.u>1?`${nb(r.u*r.r)} (a ${r.u}-bar pattern ×${r.r})`:nb(r.r)}</strong><small>Bar${r.a===r.z?' '+(r.a+1):'s '+(r.a+1)+'–'+(r.z+1)} · ${fmt(at(r.t0))}${sec(r)}</small></div><button class="btn small" data-l="${i}">Loop</button></div><div class="dsb">${body}</div></div>`;});
@@ -1682,6 +1682,8 @@ function openShapes(x){if(!x)return;const L=shapeList(x.chord,x.s),cur=shapeNow(
   el.innerHTML='<div class="note">Pick one and BAM shows it for this chord in this song. The bar across the strings means one finger holds them all down.</div><div class="shapes">'+L.map((o,i)=>`<button data-i="${i}" class="${i===cur?'on':''}">${chordSVG(o.f,i===cur)}${o.own?'From the song':shapeName(o.f)}</button>`).join('')+'</div>';
   el.querySelectorAll('button').forEach(b=>b.onclick=()=>{const i=+b.dataset.i,pk={...shapePicks()};if(i===0)delete pk[x.chord];else pk[x.chord]=L[i].f.map(v=>v==null?'x':v).join();Store.setPref('shapes:'+P.meta.id,pk);CV.key='';$('sheet').hidden=true;});}
 /* ---- drum grid ---- */
+/* one color per drum, everywhere: grid, buttons, falling notes, song map */
+{const st=document.createElement('style');st.textContent=Object.keys(DCOL).map(k=>`[data-r=${k}]{--c:${DCOL[k]}}`).join('');document.head.append(st);}
 let DG=null;
 function flipLane(p,l){const h=hiddenSet(p);if(h.has(l))h.delete(l);else h.add(l);renderLayerRow();}
 function renderDrumGrid(){const p=curPart(),el=$('drumGrid');const D=drumBars(p,new Set());if(!D){DG=null;return;}const lanes=DS_ORDER.filter(l=>D.bars.some(x=>x.l[l]));DG={D,lanes,bar:-1,step:-1,nb:0};
