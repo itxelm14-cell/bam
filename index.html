@@ -1520,6 +1520,7 @@ function renderDrumSum(){const el=$('drumSum');const p=curPart();const on=!!(P.m
     if(pt.rest)body=list(['Rest: no drums']);
     else if(pt.base)body=dsGrid(x,D.sub,lanes,pt.base)+`<div class="dsk">Same as ${pt.base.o.name}, with ${[pt.base.add.length?'<b>yellow added</b>':'',pt.base.cut.length?'<em>red outlines left out</em>':''].filter(Boolean).join(' and ')}</div>`+words(list(dsText(x,D.sub)));
     else body=pt.unit.map((y,j)=>(r.u>1?`<p><b>Bar ${j+1}</b></p>`:'')+dsGrid(y,D.sub,lanes)).join('')+words(pt.unit.map((y,j)=>(r.u>1?`<p><b>Bar ${j+1}</b></p>`:'')+list(dsText(y,D.sub))).join(''));
+    if(!r.first&&!pt.rest)body=`<details><summary>Same as before. Show the grid</summary>${body}</details>`;
     h+=`<div class="dsc${dsTest&&!pt.rest?' hid':''}" data-c="${i}"><div class="dst"><span class="dsn">${pt.name}</span><div><strong>${pt.rest?nb(r.u*r.r):r.u>1?`${nb(r.u*r.r)} (a ${r.u}-bar pattern ×${r.r})`:nb(r.r)}</strong><small>Bar${r.a===r.z?' '+(r.a+1):'s '+(r.a+1)+'–'+(r.z+1)} · ${fmt(at(r.t0))}${sec(r)}</small></div><button class="btn small" data-l="${i}">Loop</button></div><div class="dsb">${body}</div></div>`;});
   el.innerHTML=h;const card=i=>el.querySelector(`[data-c="${i}"]`);
   $('dsTest').onclick=()=>{dsTest=!dsTest;renderDrumSum();};
