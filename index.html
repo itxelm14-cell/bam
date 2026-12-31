@@ -162,7 +162,7 @@
   .co-free{max-width:none}.co-free.wide{display:none}.co-free.tall{align-self:center}
   .co-secs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:0 0 46px}.co-secs::-webkit-scrollbar{display:none}
   .co-secs button{position:relative;overflow:hidden;min-width:62px;padding:0 9px;border:0;border-radius:8px;background:var(--panel2);color:#b4bdca;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}
-  .co-secs button.done{background:#173524;color:#7be6a7}.co-secs button.cur{background:#3a3417;color:var(--accent)}
+  .co-secs button.rest{color:#7d8797;background:#14171e}.co-secs button.done{background:#173524;color:#7be6a7}.co-secs button.cur{background:#3a3417;color:var(--accent)}
   .co-secs button i{position:absolute;left:0;bottom:0;height:4px;width:0;background:var(--accent)}
   .co-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
   .co-head{display:flex;align-items:baseline;gap:10px;white-space:nowrap;overflow:hidden;flex:0 0 auto}.co-head strong{font-size:26px;line-height:32px;font-weight:900;color:var(--accent);overflow:hidden;text-overflow:ellipsis}.co-head span{font-size:14px;font-weight:600;color:#a3adbc}
@@ -1253,7 +1253,7 @@ function setPart(i,quiet){P.partIdx=clamp(i,0,Math.max(0,P.parts.length-1));cons
   if(p&&P.meta)Store.setPref('part:'+P.meta.id,p.id);
   P.phrases=p&&p.type==='vocal'?computePhrases(p):[];
   renderPartChips();renderLayerRow();renderPhraseRow();applyMix();updateMineBtn();resetPtrs();
-  if(!quiet){const S=coSecs(),un=S.findIndex(x=>!learned(x));CO.lv=0;CO.free=un<0;if(un>=0&&learned(S[CO.sec]))CO.sec=un;coApply(false);}
+  if(!quiet){const S=coSecs(),un=S.findIndex(todo);CO.lv=0;CO.free=un<0;if(un>=0&&!todo(S[CO.sec]||S[0]))CO.sec=un;coApply(false);}
 }
 function computePhrases(p){if(p.phrases&&p.phrases.length)return p.phrases.map(([a,b])=>({a,b,hit:0,tot:0,err:0}));
   const out=[];let c=null;for(const n of p.notes){if(c&&n[0]-c.b>0.55){out.push(c);c=null;}if(!c)c={a:n[0],b:n[0]+n[1],hit:0,tot:0,err:0};else c.b=Math.max(c.b,n[0]+n[1]);}if(c)out.push(c);return out;}
@@ -1556,6 +1556,9 @@ function coSecs(){if(!P.meta)return [];const s=P.meta.sections||[];if(s.length)r
   const d=[];P.beats.forEach(b=>{if(b[1])d.push(b[0]);});const end=inv(Clock.duration())||(d.length?d[d.length-1]+2:0);if(d.length<9)return end>1?[{name:'Whole song',start:0,end}]:[];
   const out=[];for(let i=0;i<d.length;i+=8){const z=Math.min(i+8,d.length);if(z-i<3&&out.length){const l=out[out.length-1];l.end=end;l.name=l.name.replace(/–.*/,'–'+z);}else out.push({name:`Bars ${i+1}–${z}`,start:d[i],end:z<d.length?d[z]:end});}return out;}
 const learned=s=>{const p=curPart();return !!P.meta&&!!s&&Store.learned(P.meta.id,(p?p.role:'song')+'|'+s.name,s.name);};
+/* a section where this instrument has nothing to play: Coach skips it */
+const resting=s=>{const p=curPart();if(!p||!s||!p.notes.length)return false;const i=lb(p.notes,s.start-0.1);return !(i<p.notes.length&&p.notes[i][0]<s.end-0.1);};
+const todo=s=>!learned(s)&&!resting(s);
 /* ---- speed: remembered per song and step; drums share one ---- */
 const coPref=()=>'coach:'+(P.meta?P.meta.id:'');
 function speedKey(){const p=curPart();if(p&&p.type==='drums')return 'drums';return (p?p.role:'song')+(CO.free?'free':CO.lv);}
@@ -1572,7 +1575,7 @@ function keepOf(p){const lv=stepLv(p);if(lv>1||!p||p.type!=='pitch'||P.beats.len
   if(p.role==='bass')return memo(p,'k'+lv,()=>{const K=new Uint8Array(p.notes.length);let bar=-1;p.notes.forEach((n,i)=>{const x=beatPos(n[0]),b=P.bar[x.i];if(lv===0){if(b!==bar)K[i]=1;bar=b;}else if(x.q===0)K[i]=1;});return K;});
   return null;}
 /* ---- moving around ---- */
-function coStart(){CO.lv=0;const S=coSecs(),i=S.findIndex(s=>!learned(s));CO.free=!S.length||i<0;CO.sec=Math.max(0,i);coApply(true);}
+function coStart(){CO.lv=0;const S=coSecs(),i=S.findIndex(todo);CO.free=!S.length||i<0;CO.sec=Math.max(0,i);coApply(true);}
 function coApply(seek){const p=curPart(),S=coSecs(),N=stepsOf(p);CO.custom=false;CO.sec=clamp(CO.sec,0,Math.max(0,S.length-1));CO.lv=N?clamp(CO.lv,0,N.length-1):0;
   if(!CO.free&&S.length){const s=S[CO.sec],end=inv(Clock.duration()||1e9)-0.08,tn=inv(Clock.time());P.loop={on:true,a:Math.max(0,s.start),b:Math.min(s.end,Math.max(s.start+0.5,end)),name:s.name};
     if(seek||tn<P.loop.a-0.05||tn>=P.loop.b)coSeek(at(P.loop.a));}
@@ -1588,7 +1591,7 @@ function gotIt(){if(!P.meta)return;const p=curPart(),N=stepsOf(p),S=coSecs(),s=S
   if(N&&CO.lv<N.length-1)return void goStep(CO.lv+1);if(!s)return;
   const key=(p?p.role:'song')+'|'+s.name;
   if(learned(s)){Store.setLearned(P.meta.id,key,false);toast(s.name+' is back on your list');coRender();return;}
-  Store.setLearned(P.meta.id,key,true);const n=S.length;let nx=-1;for(let k=1;k<n;k++){const j=(CO.sec+k)%n;if(!learned(S[j])){nx=j;break;}}
+  Store.setLearned(P.meta.id,key,true);const n=S.length;let nx=-1;for(let k=1;k<n;k++){const j=(CO.sec+k)%n;if(todo(S[j])){nx=j;break;}}
   if(nx<0){CO.free=true;coApply(true);toast('You learned every section. Now play the whole song!',4500);return;}
   toast(`${s.name} learned. Next: ${S[nx].name}`);CO.sec=nx;CO.lv=0;coApply(true);}
 /* ---- what the screen says ---- */
@@ -1600,14 +1603,14 @@ function renderSteps(){const p=curPart(),N=stepsOf(p),show=!!N&&!CO.free&&!CO.cu
   document.querySelectorAll('.co-free').forEach(b=>b.textContent=CO.free?'Playing the whole song':'Just play the song');
   $('songName').textContent=P.meta?P.meta.title:'Pick a song';$('partBtn').textContent=p?p.label.replace(/\s*\(.*?\)/g,'')||p.label:'Part';$('partBtn').hidden=!P.parts.length;
   const v=speedNow();if(Math.round(P.speed*100)!==v)applySpeed(v);}
-function renderSecRow(){const el=$('secRow'),S=coSecs();el.innerHTML=S.map((s,i)=>`<button data-i="${i}" class="${learned(s)?'done':''}" style="flex:${Math.max(1,Math.round(s.end-s.start))} 0 auto">${esc(s.name)}<i></i></button>`).join('');el.hidden=!S.length;
+function renderSecRow(){const el=$('secRow'),S=coSecs();el.innerHTML=S.map((s,i)=>`<button data-i="${i}" class="${learned(s)?'done':resting(s)?'rest':''}" style="flex:${Math.max(1,Math.round(s.end-s.start))} 0 auto">${esc(s.name)}<i></i></button>`).join('');el.hidden=!S.length;
   el.querySelectorAll('button').forEach(b=>b.onclick=()=>goSec(+b.dataset.i));CO.flow=-1;coTick(inv(Clock.time()));}
 const setT=(el,t)=>{if(el.textContent!==t)el.textContent=t;};
 function coTick(tn){if(!P.meta)return;const S=coSecsC(),el=$('secRow');let i=CO.sec;if(CO.free||CO.custom){i=-1;for(let k=0;k<S.length;k++)if(tn>=S[k].start-0.05)i=k;if(i>=0&&tn>=S[i].end)i=CO.free?i:-1;}
   if(i!==CO.flow){CO.flow=i;[...el.children].forEach((b,k)=>{b.classList.toggle('cur',k===i);if(k!==i)b.lastChild.style.width='0';});const b=el.children[i];if(b)el.scrollTo({left:b.offsetLeft-el.offsetLeft-(el.clientWidth-b.offsetWidth)/2});}
   const s=CO.custom?{name:P.loop.name,start:P.loop.a,end:P.loop.b}:S[i],b=el.children[i];if(b&&S[i])b.lastChild.style.width=clamp((tn-S[i].start)/(S[i].end-S[i].start),0,1)*100+'%';
   setT($('coName'),s?s.name:P.meta.title);let w='';if(s&&P.beats.length>1){const c=t=>P.bar[Math.max(0,lb(P.beats,t)-1)]||0,a=c(s.start-0.1+0.0001),first=P.beats[0][0]>s.start-0.1&&a<=1?0:a,tot=Math.max(1,c(s.end-0.1)-first);w=`Bar ${clamp(c(tn+0.02)-first,1,tot)} of ${tot}`;}
-  setT($('coWhere'),w+(P.loop.on?(w?', ':'')+'looping':''));setT($('bpmVal'),P.beats.length||P.meta.bpm?Math.round(currentBpm()*P.speed)+' BPM':'');
+  setT($('coWhere'),s&&!CO.custom&&S[i]&&resting(S[i])?`No ${ROLE_LABEL[curPart().role].toLowerCase()} here`:w+(P.loop.on?(w?', ':'')+'looping':''));setT($('bpmVal'),P.beats.length||P.meta.bpm?Math.round(currentBpm()*P.speed)+' BPM':'');
   tickHead(tn);}
 let secC=null;function coSecsC(){const m=P.meta,k=(m.sections||[]).length+'|'+m.id+'|'+P.beats.length+'|'+Clock.duration();if((m.sections||[]).length)return m.sections;if(!secC||secC.k!==k)secC={k,s:coSecs()};return secC.s;}
 /* the line above the notes: chords for keys and tab, a hint for singers */
@@ -1621,10 +1624,11 @@ function tickHead(tn){if(!$('headChord').hidden){const L=chordLine(),i=lbo(L,tn+
 /* ---- chords of the song: from a strummed guitar if there is one, else worked out bar by bar ---- */
 function chordLine(){if(CO.line)return CO.line;const cur=curPart(),g=isStrummed(cur)?cur:P.parts.find(isStrummed);let out=[];
   if(g){for(const s of strums(g))if(s.chord&&(!out.length||out[out.length-1].chord!==s.chord))out.push({t:s.t,chord:s.chord,s});}
-  else{const ps=P.parts.filter(p=>p.type==='pitch'),d=[];P.beats.forEach(b=>{if(b[1])d.push(b[0]);});const ptr=ps.map(()=>0);
+  else{const ps=P.parts.filter(p=>p.type==='pitch'),d=[];P.beats.forEach(b=>{if(b[1])d.push(b[0]);});const ptr=ps.map(()=>0);let sure=0,heard=0;
     for(let k=0;k<d.length;k++){const a=d[k],z=d[k+1]||a+2,w=new Array(12).fill(0);let low=999;ps.forEach((p,j)=>{const ns=p.notes;while(ptr[j]<ns.length&&ns[ptr[j]][0]<a-8)ptr[j]++;for(let i=ptr[j];i<ns.length&&ns[i][0]<z;i++){const o=Math.min(z,ns[i][0]+ns[i][1])-Math.max(a,ns[i][0]);if(o<=0.02)continue;w[pc(ns[i][2])]+=o;if(o>(z-a)*0.2)low=Math.min(low,ns[i][2]);}});
-      const tot=w.reduce((x,y)=>x+y,0);let best='',bs=0;if(tot)for(let r=0;r<12;r++)for(const [suf,third] of [['',4],['m',3]]){const sc=(w[r]+w[(r+third)%12]+w[(r+7)%12])/tot+(low<999&&pc(low)===r?0.15:0)-(w[r]&&w[(r+third)%12]?0:0.4);if(sc>bs){bs=sc;best=NN[r]+suf;}}
-      if(bs>=0.62&&(!out.length||out[out.length-1].chord!==best))out.push({t:a,chord:best});}}
+      const tot=w.reduce((x,y)=>x+y,0);if(tot)heard++;let best='',bs=0;if(tot)for(let r=0;r<12;r++)for(const [suf,third] of [['',4],['m',3]]){const sc=(w[r]+w[(r+third)%12]+w[(r+7)%12])/tot+(low<999&&pc(low)===r?0.15:0)-(w[r]&&w[(r+third)%12]?0:0.4);if(sc>bs){bs=sc;best=NN[r]+suf;}}
+      if(bs>=0.62)sure++;if(bs>=0.62&&(!out.length||out[out.length-1].chord!==best))out.push({t:a,chord:best});}
+    if(sure<heard*0.35)out=[];}   // too unclear to name: better no chord than a wrong one
   return (CO.line=out);}
 /* what comes n chords later; inside a loop it wraps round to the start of the loop */
 function nextChord(L,i,n){let j=i;for(let k=0;k<n;k++){j++;if(P.loop.on&&(j>=L.length||L[j].t>=P.loop.b-0.05))j=Math.max(0,lbo(L,P.loop.a+0.06)-1);}return L[j]||null;}
