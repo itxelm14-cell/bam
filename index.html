@@ -202,6 +202,7 @@
   .sheet .chips{flex-wrap:wrap;overflow:visible;margin-top:8px}.sheet .chips[hidden]{display:none}.sheet .chip{min-height:44px;padding:0 14px;font-size:14px;border:0;border-radius:12px;background:#2c3340;color:var(--ink)}.sheet .chip.on{background:var(--rh);color:#201000}
   .sheet .tg{min-height:44px;font-size:14px}.sheet .pill{min-height:44px;font-size:14px;border-radius:12px}
   .co.none .co-side,.co.none .co-head,.co.none .co-free{display:none}
+  .stagemsg.retry{pointer-events:auto;cursor:pointer;color:var(--accent);font-weight:700}
   #sheetBody{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}.toast{width:max-content;pointer-events:none}
   #app.inplay .toast{bottom:auto;top:max(10px,env(safe-area-inset-top))}
   /* phones: Play gets the whole screen; Prep, Tuner and the account are under More */
@@ -1209,7 +1210,11 @@ function openLast(){booted=true;const last=Store.pref('lastSong','');const mine=
   $('stageMsg').hidden=false;$('stageMsg').textContent=Store.signedIn()?'No songs yet. Add one in Prep.':'No songs here yet.\nSign in (top left) or add one in Prep.';}
 async function loadSong(id){
   const meta=findSong(id);if(!meta)return;
-  const token=++P.token;stopPlay();P.loading=true;try{await loadSongNow(id,meta,token);}finally{if(token===P.token)P.loading=false;}}
+  const token=++P.token,box=$('stageMsg');stopPlay();P.loading=true;box.classList.remove('retry');$('songName').textContent=meta.title;
+  const retry=t=>{if(token!==P.token)return;box.hidden=false;box.innerText=t+'\nTap here to try again.';box.classList.add('retry');};
+  const slow=setTimeout(()=>retry('This is taking longer than usual.'),30000);
+  try{await loadSongNow(id,meta,token);if(token===P.token)box.classList.remove('retry');}catch(e){console.error('load failed',e);retry('“'+meta.title+'” didn’t load.');}
+  finally{clearTimeout(slow);if(token===P.token)P.loading=false;}}
 async function loadSongNow(id,meta,token){
   if(Clock.wk)Clock.reset('synth',[],0);
   for(const s of P.stems){if(!s.el)continue;try{s.el.pause();URL.revokeObjectURL(s.el.src);}catch(e){}}
@@ -1595,7 +1600,7 @@ function gotIt(){if(!P.meta)return;const p=curPart(),N=stepsOf(p),S=coSecs(),s=S
   if(nx<0){CO.free=true;coApply(true);toast('You learned every section. Now play the whole song!',4500);return;}
   toast(`${s.name} learned. Next: ${S[nx].name}`);CO.sec=nx;CO.lv=0;coApply(true);}
 /* ---- what the screen says ---- */
-function coRender(){renderSecRow();renderSteps();renderLayerRow();renderToggles();renderPhraseRow();coTick(inv(Clock.time()));}
+function coRender(){renderLayerRow();renderSecRow();renderSteps();renderToggles();renderPhraseRow();coTick(inv(Clock.time()));}
 function renderSteps(){const p=curPart(),N=stepsOf(p),show=!!N&&!CO.free&&!CO.custom,el=$('stepRow');el.hidden=!show;$('co').classList.toggle('steps',show);$('seekRow').hidden=!CO.free;$('co').classList.toggle('none',!P.meta);
   const sp=Store.pref(coPref(),{}),r=p?p.role:'song';el.innerHTML=show?N.map((x,i)=>`<button data-i="${i}" class="${i===CO.lv?'on':i<CO.lv?'done':''}"><span>${x[0]}</span><span>${sp[r+i]||x[1]}%</span></button>`).join(''):'';
   el.querySelectorAll('button').forEach(b=>b.onclick=()=>goStep(+b.dataset.i));
@@ -1617,7 +1622,7 @@ let secC=null;function coSecsC(){const m=P.meta,k=(m.sections||[]).length+'|'+m.
 function renderHead(){const p=curPart(),v=p?viewMode(p):'';const ch=v==='piano'||v==='tab';$('headChord').hidden=!ch;$('hcNow').classList.toggle('tap',!!p&&p.role==='guitar');$('headVoice').hidden=!(p&&p.type==='vocal'&&v==='line');
   document.querySelectorAll('[data-hand]').forEach(b=>{b.hidden=!(v==='piano'&&twoHands(p));if(p)b.classList.toggle('on',!hiddenSet(p).has(b.dataset.hand));});}
 function tickHead(tn){if(!$('headChord').hidden){const L=chordLine(),i=lbo(L,tn+0.06)-1,c=L[i],n=nextChord(L,i,1);setT($('hcNow'),c&&c.chord||'');setT($('hcNext'),n&&n.chord?(c&&c.chord?'then ':'first ')+n.chord:'');}
-  const hv=$('headVoice');if(hv.hidden)return;const p=curPart();let t='',k='';const listen=!CO.free&&CO.lv===0;
+  const hv=$('headVoice'),p=curPart();if(hv.hidden||!p)return;let t='',k='';const listen=!CO.free&&CO.lv===0;
   if(listen)t='Just listen to the tune';else if(!P.mic){t='Tap here to turn on the mic';k='ask';}
   else{const tg=noteAt(p,tn);if(!Clock.playing)t='Your voice draws the yellow line';else if(!tg)t='Breathe';else if(P.live==null)t='Can’t hear you yet';else{const d=fold(P.live-tg[2]);if(Math.abs(d)<0.5){t='On pitch';k='ok';}else{t=d<0?'A little flat, go up':'A little sharp, go down';if(Math.abs(d)>1.5)t=d<0?'Too low, go up':'Too high, go down';k='off';}}}
   setT(hv,t);if(hv.dataset.k!==k){hv.dataset.k=k;hv.className='co-tip '+k;}}
@@ -1669,7 +1674,7 @@ function chordSVG(f,hot,HH){HH=HH||138;const GH=HH-26;const on=f.filter(x=>x>0),
   f.forEach((v,i)=>{if(!(v>0)||g.barre&&v===g.barre.fret||g.barre2&&v===g.barre2.fret&&i>=g.barre2.from)return;h+=`<circle cx="${x(i)}" cy="${cy(v)}" r="${r}" fill="${c}"/>`+tx(x(i),cy(v),g.fg[i]||'');});return h+'</svg>';}
 /* ---- guitar chords view ---- */
 const CV={list:null,key:'',bar:-1,cell:-1,n:8,six:false,slots:[]};
-function drawChords(tn){const p=curPart(),L=chordLine();const i=lbo(L,tn+0.06)-1,c=[i<0?L[0]:L[i],nextChord(L,Math.max(0,i),1),nextChord(L,Math.max(0,i),2)];const key=c.map(x=>x?x.chord+x.t:'').join('|')+(i<0)+W+'x'+H;
+function drawChords(tn){const p=curPart();if(!p)return;const L=chordLine();const i=lbo(L,tn+0.06)-1,c=[i<0?L[0]:L[i],nextChord(L,Math.max(0,i),1),nextChord(L,Math.max(0,i),2)];const key=c.map(x=>x?x.chord+x.t:'').join('|')+(i<0)+W+'x'+H;
   if(key!==CV.key){CV.key=key;CV.now=c;document.querySelectorAll('.cc-boxes button').forEach((b,k)=>{const x=c[k];if(!x){b.innerHTML='';return;}const s=shapeNow(x.chord,x.s);b.setAttribute('aria-label',x.chord+', '+shapeName(s.f)+'. See other ways to play it');
       b.innerHTML=`<div class="t"><b>${esc(x.chord)}</b><small>${k?['','Next','Then'][k]:i<0?'First':'Now'}</small></div>${chordSVG(s.f,!k,clamp(130*(b.clientHeight-46)/(b.clientWidth||1),130,210))}<em>${(k?shapeName(s.f).replace('Barre, fret','Barre'):shapeName(s.f))+(s.n>1?(k?` · ${s.n}`:` · ${s.n}`)+' ways':'')}</em>`;b.classList.toggle('long',x.chord.length>3);});}
   const el=$('strumRow'),b=P.beats;const ns=b.length<2||!strums(p).length;el.hidden=ns;if(ns)return;const k=clamp(lb(b,tn+0.02)-1,0,b.length-1),bar=P.bar[k]+'|'+CO.lv+CO.free;
@@ -1764,7 +1769,7 @@ async function toggle(k){
 function syncFade(){$('fade').value=Math.round(P.fade*100);$('fadeVal').textContent=Math.round(P.fade*100)+'%';document.documentElement.style.setProperty('--fade',P.mem?P.fade:1);}
 function updateMineBtn(){const p=curPart();const b=$('bMine');b.textContent=P.muteMine?'Unmute '+(p?ROLE_LABEL[p.role].toLowerCase():'my part'):'Mute '+(p?ROLE_LABEL[p.role].toLowerCase():'my part');b.classList.toggle('on',P.muteMine);b.disabled=!p;}
 function bindPlay(){
-  $('songBtn').onclick=openSongs;$('partBtn').onclick=$('moreBtn').onclick=openMore;$('gotBtn').onclick=gotIt;$('clickBtn').onclick=()=>toggle('click');setPlayBtn(false);
+  $('songBtn').onclick=openSongs;$('stageMsg').onclick=()=>{if($('stageMsg').classList.contains('retry')&&P.meta){wakeAudio(audio());loadSong(P.meta.id);}};$('partBtn').onclick=$('moreBtn').onclick=openMore;$('gotBtn').onclick=gotIt;$('clickBtn').onclick=()=>toggle('click');setPlayBtn(false);
   document.querySelectorAll('.co-free').forEach(b=>b.onclick=()=>{if(P.meta)setFree(!CO.free);});
   $('hcNow').onclick=()=>{const p=curPart();if(p&&p.role==='guitar'){const L=chordLine();openShapes(L[Math.max(0,lbo(L,inv(Clock.time())+0.06)-1)]);}};
   $('headVoice').onclick=()=>{if(!P.mic&&(CO.free||CO.lv>0))toggle('mic');};
