@@ -16,14 +16,14 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141924'/%3E%3Crect x='5' y='7' width='6' height='18' rx='2' fill='%234db6ff'/%3E%3Crect x='13' y='11' width='6' height='14' rx='2' fill='%23ff8a3d'/%3E%3Crect x='21' y='5' width='6' height='20' rx='2' fill='%23ffd23d'/%3E%3C/svg%3E">
 <style>
   @font-face{font-family:Archivo;src:url(archivo.woff2) format('woff2');font-weight:100 900;font-display:swap}
-  :root{--bg:#0d0f14;--panel:#161a22;--panel2:#1e232e;--line:#2a303c;--ink:#eef1f6;--dim:#9aa4b4;--faint:#6b7483;
+  :root{--st:env(safe-area-inset-top,0px);--bg:#0d0f14;--panel:#161a22;--panel2:#1e232e;--line:#2a303c;--ink:#eef1f6;--dim:#9aa4b4;--faint:#6b7483;
     --rh:#ff8a3d;--lh:#4db6ff;--accent:#ffd23d;--good:#53d98a;--warn:#ff5d6c}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   [hidden]{display:none!important}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
     font-family:Archivo,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
   #app{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:1000px;margin:0 auto}
-  header{display:flex;align-items:center;gap:10px;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+  header{display:flex;align-items:center;gap:10px;padding:8px 12px;padding-top:calc(var(--st) + 8px);border-bottom:1px solid var(--line)}
   .logo{font-weight:900;font-size:20px;letter-spacing:.5px}.logo b{color:var(--rh)}
   .acct{background:var(--panel);border:1px solid var(--line);color:var(--dim);font-size:11px;font-weight:700;padding:5px 10px;border-radius:999px;cursor:pointer;white-space:nowrap}
   .tabs{display:flex;gap:3px;margin-left:auto;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
@@ -204,9 +204,11 @@
   .co.none .co-side,.co.none .co-head,.co.none .co-free{display:none}
   .stagemsg.retry{pointer-events:auto;cursor:pointer;color:var(--accent);font-weight:700}
   #sheetBody{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}.toast{width:max-content;pointer-events:none}
-  #app.inplay .toast{bottom:auto;top:max(10px,env(safe-area-inset-top))}
+  #app.inplay .toast{bottom:auto;top:calc(var(--st) + 122px);background:#262c38}
+  @media (min-width:640px){#app.inplay .toast{top:calc(var(--st) + 104px)}}
   /* phones: Play gets the whole screen; Prep, Tuner and the account are under More */
-  @media (max-width:600px),(max-height:500px){#app.inplay header{display:none}#app.inplay .co{padding-top:max(12px,env(safe-area-inset-top))}}
+  @media (max-width:600px),(max-height:500px){#app.inplay header{display:none}#app.inplay .co{padding-top:calc(var(--st) + 14px)}}
+  @media (max-height:500px){#app.inplay .co{padding-top:calc(var(--st) + 8px)}}
   @media (max-width:400px){.cg{--lw:54px}.ln{font-size:13px}}
   @media (max-height:700px) and (max-width:639px){.co{gap:7px;padding-top:8px}.co-body{gap:7px}.co-side{gap:6px}.co-speed .tk{display:none}.co-head strong{font-size:22px;line-height:26px}.cc-strums{--sh:48px}.co-secs{flex-basis:42px}.co-free.tall{height:38px}}
   /* sideways, tablets and computers: controls on the left, notes on the right */
@@ -1269,6 +1271,10 @@ function score(tn,m){const p=curPart();if(!p||p.type!=='vocal')return;const tg=n
 
 /* ============================ VIEWS ============================ */
 const cv=$('cv'),ctx=cv.getContext('2d');let W=0,H=0,DPR=1;const VC={kb:null};
+/* some iPhone versions say the status bar takes no room while the page still sits under it */
+function fitTop(){const el=document.documentElement;el.style.removeProperty('--st');const solo=navigator.standalone||matchMedia('(display-mode: standalone)').matches;if(!IOS||!solo||innerWidth>innerHeight)return;
+  const t=document.createElement('div');t.style.cssText='position:fixed;height:env(safe-area-inset-top,0px)';document.body.append(t);const h=t.offsetHeight;t.remove();if(h<20&&innerHeight>=screen.height-4)el.style.setProperty('--st',(screen.height>=812?59:20)+'px');}
+fitTop();addEventListener('resize',fitTop);
 function resize(){DPR=Math.min(window.devicePixelRatio||1,2);const r=cv.getBoundingClientRect();W=r.width;H=r.height;
   cv.width=Math.max(1,Math.round(W*DPR));cv.height=Math.max(1,Math.round(H*DPR));ctx.setTransform(DPR,0,0,DPR,0,0);VC.kb=null;}
 function rr(x,y,w,h,r){r=Math.max(0,Math.min(r,h/2,w/2));ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
