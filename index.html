@@ -224,7 +224,7 @@
     .sheet{align-items:stretch;justify-content:flex-end}.sheet-in{width:400px;max-height:none;border-radius:0;padding-right:max(16px,env(safe-area-inset-right))}}
   @media (min-width:640px) and (max-height:372px){.co-speed .tk{display:none}.co-steps button{height:46px}.co-top{flex-basis:40px}.co-secs{flex-basis:36px}.co{gap:6px;padding-top:4px;padding-bottom:6px}.cc-strums{--sh:54px}.co-speed input{margin:7px 0}}
   @media (min-width:900px) and (min-height:600px){.co-body{grid-template-columns:280px minmax(0,1fr)}.cg .r{max-height:90px}.cg{--lw:84px}}
-</style>
+.spl{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.spl:first-child{border:0;margin:0;padding:0}.spl .t{font-weight:800;font-size:14px;margin-bottom:4px}#splitCard{margin-top:12px}</style>
 </head>
 <body>
 <div id="app">
@@ -283,7 +283,7 @@
       <div class="scroll" id="prepScroll">
         <div class="drop" id="drop">
           <div class="drop-t">Drop a song's files here</div>
-          <div class="drop-s">Stems (Demucs: vocals / drums / bass / guitar / piano / other), a MIDI file, a Rock Band or Clone Hero song folder (notes.mid or notes.chart + stems + song.ini), or sheet music as MusicXML. Drop them all together — or drop song .zip files, even several at once — and Prep sorts out what's what.</div>
+          <div class="drop-s">A normal song file (BAM splits it into parts for you), a MIDI file, a Rock Band or Clone Hero song folder (notes.mid or notes.chart + stems + song.ini), or sheet music as MusicXML. Drop them all together — or drop song .zip files, even several at once — and Prep sorts out what's what.</div>
           <div class="drop-b">
             <button class="btn pri" id="bFiles">Choose files</button>
             <button class="btn" id="bFolder">Choose folder</button>
@@ -297,7 +297,7 @@
         <div id="lib"></div>
         <details class="help">
           <summary>What files work, and where do I get them?</summary>
-          <p><b>Stems</b> — any audio files (mp3, m4a, wav, flac, ogg in Chrome). Name them by instrument (vocals.wav, drums.wav, bass.wav, guitar.wav, piano.wav, other.wav — Demucs already does this) and Prep sorts them. These are what you mute to play a part yourself.</p>
+          <p><b>A normal recording</b> — add one audio file and BAM splits it into vocals, drums, bass and everything else on your computer. Add sheet music (MusicXML or MIDI) with it and BAM lines the notes up with the recording. With no notes, it writes them by listening.</p><p><b>Stems</b> — any audio files (mp3, m4a, wav, flac, ogg in Chrome). Name them by instrument (vocals.wav, drums.wav, bass.wav, guitar.wav, piano.wav, other.wav — Demucs already does this) and Prep sorts them. These are what you mute to play a part yourself.</p>
           <p><b>Notes</b> — what scrolls on screen. A <b>MIDI</b> file (.mid / .kar) usually has every instrument as its own track. A <b>Rock Band / Clone Hero</b> folder (notes.mid or notes.chart, plus audio and song.ini) is already lined up with its audio. Its guitar, bass and keys are only colored buttons, so Prep listens to the recording at each button and writes the real chords, tab and notes. Separate tracks give the best result; a full mix is rougher. <b>MusicXML</b> (.musicxml / .mxl) comes from MuseScore — it can also open PDFs (File → Import PDF) and Guitar Pro tabs, then export MusicXML.</p>
           <p><b>No note file?</b> Prep can still pull a rough vocal melody, bass line and drum hits out of the vocals, bass and drums stems.</p>
           <p><b>Can't be read directly:</b> .mogg (locked Rock Band audio — export stems with a tool like Onyx), .gp/.gp5 (open in MuseScore or TuxGuitar, export MusicXML), PDF (import into MuseScore first).</p>
@@ -347,6 +347,7 @@
 <input type="file" id="fileIn" multiple hidden>
 <input type="file" id="dirIn" webkitdirectory multiple hidden>
 
+<script src="engine.js"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -1068,7 +1069,7 @@ async function getSongData(meta,onProg){let payload=null;
     if(z){payload=JSON.parse(await Cloud.ungz(z));await DB.put('songs',meta.id,payload).catch(()=>{});}}catch(e){console.warn('cloud notes',e);}}
   const missingNotes=!payload&&!!(meta.parts&&meta.parts.length);
   payload=payload||{parts:[],beats:[]};
-  const stems=[];let k=0;for(const s of meta.stems||[]){k++;let blob=null;try{blob=await DB.get('blobs',s.key);}catch(e){}
+  const stems=[];let k=0;for(const s of meta.stems||[]){if(s.off)continue;k++;let blob=null;try{blob=await DB.get('blobs',s.key);}catch(e){}
     if(!blob&&s.cloud&&Store.cloudApi()){try{onProg&&onProg(`Downloading audio ${k} of ${meta.stems.length} from your account…`);const u8=await Cloud.get(s.key,s.cloud);
       if(u8){blob=new Blob([u8],{type:s.mime||STEM_MIME[(s.name.split('.').pop()||'').toLowerCase()]||''});await DB.put('blobs',s.key,blob).catch(()=>{});}}catch(e){console.warn('cloud audio',e);}}
     stems.push({...s,blob:blob||null});}
@@ -1115,7 +1116,7 @@ function stemWorklet(){const ac=audio();if(!ac.audioWorklet)return Promise.resol
   return WKmod.ready.then(ok=>{if(!ok)return null;const n=new AudioWorkletNode(ac,'bam-stems',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});n.connect(ac.destination);return n;});}
 function to16(f){const o=new Int16Array(f.length);for(let i=0;i<f.length;i++){const v=f[i];o[i]=v>=1?32767:v<=-1?-32768:v*32767;}return o;}
 /* decode one stem at a time so a phone never holds more than one uncompressed copy */
-async function loadStemsToMemory(stems,alive,onStep){const node=await stemWorklet();if(!node)return null;let dur=0;const many=stems.length>2;
+async function loadStemsToMemory(stems,alive,onStep){const node=await stemWorklet();if(!node)return null;let dur=0;const many=IOS&&stems.length>2;
   for(let i=0;i<stems.length;i++){onStep(i);const s=stems[i];
     try{const ab=await decodeBlob(s.blob);if(!alive()){node.port.postMessage({close:1});node.disconnect();return null;}
       dur=Math.max(dur,ab.duration);const L=ab.getChannelData(0);let ch;
@@ -1231,7 +1232,7 @@ async function loadSongNow(id,meta,token){
   P.parts=d.parts;P.beats=d.beats||[];P.missing=d;freshCaches();
   P.bar=[];P.bib=[];let bar=0,k=0;for(const b of P.beats){if(b[1]){bar++;k=0;}k++;P.bar.push(Math.max(1,bar));P.bib.push(k);}
   let mem=null;const have=d.stems.filter(s=>s.blob);
-  if(IOS&&have.length){P.stems=[];const list=have.map(s=>({name:s.name,role:s.role,key:s.key,blob:s.blob,vol:1,muted:false,karOn:false}));
+  if((IOS&&have.length)||have.length>1){P.stems=[];const list=have.map(s=>({name:s.name,role:s.role,key:s.key,blob:s.blob,vol:1,muted:false,karOn:false}));
     mem=await loadStemsToMemory(list,()=>token===P.token,i=>{$('stageMsg').textContent=have.length>1?`Loading audio ${i+1} of ${have.length}…`:'Loading audio…';});
     if(token!==P.token)return;if(mem)P.stems=list;}
   if(!mem)for(const s of d.stems){if(!s.blob)continue;const el=new Audio();el.preload='auto';el.src=URL.createObjectURL(s.blob);pp(el);
@@ -1804,7 +1805,7 @@ function bindPlay(){
   $('speed').oninput=e=>applySpeed(+e.target.value);$('speed').onchange=e=>{if(P.meta)keepSpeed(+e.target.value);};
   $('fade').oninput=e=>{P.fade=e.target.value/100;syncFade();};
   $('bMine').onclick=()=>{if(!curPart())return;P.muteMine=!P.muteMine;const matched=applyMix();resetPtrs();updateMineBtn();
-    const p=curPart();if(P.muteMine&&Clock.mode==='stems'&&!matched)toast(`No separate ${ROLE_LABEL[p.role].toLowerCase()} stem in this song — add Demucs stems in Prep to drop just this part`,4500);
+    const p=curPart();if(P.muteMine&&Clock.mode==='stems'&&!matched)toast(`No separate ${ROLE_LABEL[p.role].toLowerCase()} part in this song yet — tap Split next to it in Prep`,4500);
     else if(P.muteMine)toast(`${ROLE_LABEL[p.role]} muted — your turn`);};
   $('sheetX').onclick=()=>{$('sheet').hidden=true;};
   $('sheet').onclick=e=>{if(e.target.id==='sheet')$('sheet').hidden=true;};
@@ -1936,7 +1937,7 @@ async function handleFiles(files,opts){opts=(opts&&!opts.type)?opts:{};files=[..
     else if(ext==='ini')d.ini=parseIni(await f.text());
     else if(ext==='mogg')d.warn.push(`${f.name}: .mogg is locked Rock Band audio — export the stems with a tool like Onyx, then add them.`);
     else if(/^gp[x345]?$/.test(ext))d.warn.push(`${f.name}: Guitar Pro files aren’t read directly — open in MuseScore or TuxGuitar and export MusicXML or MIDI.`);
-    else if(ext==='pdf')d.warn.push(`${f.name}: PDF sheet music can’t be read as notes — import it in MuseScore 4 (File → Import PDF) and export MusicXML.`);
+    else if(ext==='pdf')d.warn.push(`${f.name}: BAM can’t read a PDF yet. Open it in MuseScore 4 (File → Import PDF), export MusicXML, and add that file.`);
     else if(!['png','jpg','jpeg','gif','txt','json','md','db','ds_store','webp'].includes(ext))d.ignored.push(f.name);}
   const rank=c=>(/^notes\./i.test(c.file.name)?0:1)+({midi:0,chart:1,mxl:2,xml:2}[c.kind]*2);d.cands.sort((a,b)=>rank(a)-rank(b));
   const nc=d.cands[0];
@@ -1979,6 +1980,8 @@ function renderDraft(){const card=$('draft');const d=Prep.draft;if(!d){card.hidd
   if(d.stems.length)d.stems.forEach((s,i)=>{h+=`<div class="frow"><input type="checkbox" data-si="${i}"${s.include?' checked':''}${s.playable?'':' disabled'}><span class="nm">${esc(s.name)}</span>
       <select class="inp" data-sr="${i}">${STEM_ROLES.map(x=>`<option value="${x}"${x===s.role?' selected':''}>${STEM_LABEL[x]}</option>`).join('')}</select></div>`;});
   else h+=`<div class="note">${tgt?'No new audio.':'No audio — BAM will play the notes with its own sounds. Add stems any time.'}</div>`;
+  const oneMix=d.stems.some(s=>s.include&&s.role==='full');
+  if(oneMix){if(d.split===undefined)d.split=Split.can();h+=`<div class="sub">Song engine</div><div class="frow"><input type="checkbox" id="dSplit"${d.split?' checked':''}${Split.can()?'':' disabled'}><span class="nm" style="white-space:normal">Split into parts, then ${r?'line your notes up with the recording':'write the notes by listening'}</span></div>${Split.can()?'':'<div class="note">Splitting needs a computer with Chrome.</div>'}`;}
   const tx=d.tx||{};const txl={vocals:'Vocal melody from the vocals stem → pitch line + piano',bass:'Bass line from the bass stem → bass tab',drums:'Drum hits from the drums stem → kick / snare / hi-hat'};
   if(Object.keys(tx).length){h+='<div class="sub">Pull parts out of stems (rough)</div>';
     for(const k of Object.keys(tx))h+=`<div class="frow"><input type="checkbox" data-tx="${k}"${tx[k]?' checked':''}><span class="nm">${txl[k]}</span></div>`;
@@ -1989,6 +1992,7 @@ function renderDraft(){const card=$('draft');const d=Prep.draft;if(!d){card.hidd
   h+=`<div class="row" style="margin-top:14px"><button class="btn pri full" id="dBuild"${can?'':' disabled'}>${tgt?'Add to song':'Build song'} →</button><button class="btn" id="dCancel">Cancel</button></div>
     <div class="prog"><i id="dProg"></i></div><div class="note" id="dStatus" style="margin-top:6px"></div>`;
   card.innerHTML=h;
+  const ds=$('dSplit');if(ds)ds.onchange=()=>{d.split=ds.checked;};
   const t=$('dTitle');if(t)t.oninput=()=>{d.title=t.value;};const a=$('dArtist');if(a)a.oninput=()=>{d.artist=a.value;};
   card.querySelectorAll('[data-pi]').forEach(x=>x.onchange=()=>{r.parts[+x.dataset.pi].include=x.checked;refreshTx();renderDraft();});
   card.querySelectorAll('[data-pr]').forEach(x=>x.onchange=()=>{r.parts[+x.dataset.pr].newRole=x.value;refreshTx();renderDraft();});
@@ -2037,7 +2041,7 @@ async function buildSong(opts){opts=(opts&&!opts.type)?opts:{};const d=Prep.draf
     const srcSig=partSig(parts);
     if(parts.some(p=>p.type==='gems')){const st=inc.map(x=>({role:x.role,blob:x.file}));for(const x of meta.stems||[])if(!st.some(y=>y.role===x.role)){const b=await DB.get('blobs',x.key).catch(()=>null);if(b)st.push({role:x.role,blob:b});}
       parts=await toRealNotes(parts,st,meta,r&&r.key,m=>draftStatus(m,0.9));meta.conv='1:'+meta.stems.length;}
-    if(fresh.length)meta.srcSig=srcSig;
+    if(fresh.length){meta.srcSig=srcSig;meta.exact=1;}
     parts=finalizeParts(parts);
     if(same){for(const p of parts){const o=(same.parts||[]).find(x=>x.role===p.role&&x.type===p.type);if(o&&!parts.some(q=>q!==p&&q.id===o.id))p.id=o.id;}}
     if(!meta.key)meta.key=keyFromParts(parts)||'';
@@ -2053,19 +2057,22 @@ async function buildSong(opts){opts=(opts&&!opts.type)?opts:{};const d=Prep.draf
     meta.updatedAt=Date.now();draftStatus('Done',1);delete meta.cloudNotes;
     Store.saveSong(meta);Cloud.syncUp();Prep.draft=null;if(!opts.auto){setTarget(null);renderDraft();renderLib();refreshSongSel();}
     if(opts.auto)return id;
+    if(d.split&&Engine.isFull(meta)){Engine.add([id]);return id;}
     showTab('play');await loadSong(id);toast(`${same?'Files attached to':'Built'} “${meta.title}” — ${parts.length} part${parts.length===1?'':'s'}, ${meta.stems.length} stem${meta.stems.length===1?'':'s'}`,4000);return id;}
   catch(e){console.error(e);if(opts.auto)throw e;draftStatus('Something went wrong: '+e.message);btn.disabled=false;cb.disabled=false;}}
 async function renderLib(){const el=$('lib');const songs=Object.values(Store.songs()).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   if(!songs.length){el.innerHTML='<div class="note">No songs yet — drop files above.</div>';return;}
   el.innerHTML=songs.map(s=>{const roles=[...new Set((s.parts||[]).map(p=>p.role))].map(r=>ROLE_LABEL[r]).join(' · ')||'no notes';
     return `<div class="libi" data-id="${esc(s.id)}"><div style="flex:1;min-width:0"><div class="t">${esc(s.title)}</div>
-      <div class="m">${s.artist?esc(s.artist)+' · ':''}${esc(roles)} · ${(s.stems||[]).length} stem${(s.stems||[]).length===1?'':'s'} <span class="need" data-need></span></div></div>
-      <button class="btn small pri" data-act="play">Practice</button><button class="btn small" data-act="add">Add files</button></div>`;}).join('');
+      <div class="m">${s.artist?esc(s.artist)+' · ':''}${esc(roles)} · ${Engine.isSplit(s)?'split into parts':(n=>n+' audio file'+(n===1?'':'s'))((s.stems||[]).length)} <span class="need" data-need></span></div></div>
+      <button class="btn small pri" data-act="play">Practice</button>${Engine.isFull(s)?'<button class="btn small" data-act="split">Split</button>':''}<button class="btn small" data-act="add">Add files</button></div>`;}).join('');
+  const todo=songs.filter(s=>Engine.isFull(s)).map(s=>s.id);if(todo.length>1){el.insertAdjacentHTML('afterbegin',`<div class="row wrap" style="margin-bottom:12px"><button class="btn small pri" id="splitAll">Split all ${todo.length} songs</button><span class="note" style="flex:1;min-width:180px">Separates each recording into vocals, drums, bass and everything else, then lines up and fixes the notes.</span></div>`);$('splitAll').onclick=()=>{Engine.add(todo);$('splitCard').scrollIntoView({behavior:'smooth',block:'start'});};}
   el.insertAdjacentHTML('beforeend','<div class="row" style="margin-top:12px"><button class="btn small" id="logicAll">Logic templates for all songs (.zip)</button></div>');$('logicAll').onclick=logicAll;
   el.querySelectorAll('.libi').forEach(row=>{const id=row.dataset.id;
+    const sb=row.querySelector('[data-act=split]');if(sb)sb.onclick=()=>{Engine.add([id]);$('splitCard').scrollIntoView({behavior:'smooth',block:'start'});};
     row.querySelector('[data-act=play]').onclick=()=>{showTab('play');loadSong(id);};
     row.querySelector('[data-act=add]').onclick=()=>{setTarget(id);$('prepScroll').scrollTo({top:0,behavior:'smooth'});};
-    (async()=>{const m=Store.song(id);if(!m)return;let miss=0;for(const s of m.stems||[]){try{if(!(await DB.get('blobs',s.key)))miss++;}catch(e){miss++;}}
+    (async()=>{const m=Store.song(id);if(!m)return;let miss=0;for(const s of m.stems||[]){if(s.off)continue;try{if(!(await DB.get('blobs',s.key)))miss++;}catch(e){miss++;}}
       let nm=false;if(!m.inline&&(m.parts||[]).length){try{nm=!(await DB.get('songs',id));}catch(e){nm=true;}}
       const t=[];if(miss)t.push(`⚠ ${miss} audio file${miss>1?'s':''} not on this device`);if(nm)t.push('⚠ notes not on this device');const n=row.querySelector('[data-need]');if(n)n.textContent=t.join(' · ');})();});}
 
